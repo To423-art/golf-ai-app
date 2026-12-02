@@ -8,14 +8,30 @@ st.set_page_config(
     page_title="Golf Swing Analyzer", layout="wide", initial_sidebar_state="collapsed"
 )
 
-# 超軽量な画面レイアウトCSS
+# 画面レイアウト・動画と重ね合わせ用CSS
 st.markdown(
     """
 <style>
     .block-container { padding-top: 0.5rem; padding-bottom: 0rem; max-width: 98%; }
     h1 { font-size: 1.3rem !important; margin-bottom: 0.2rem; }
     .stSlider { padding-top: 0rem; padding-bottom: 0rem; }
-    div[data-testid="stImage"] img { max-height: 480px; width: auto !important; margin: 0 auto; object-fit: contain; }
+    
+    /* 動画プレイヤーの上にSVGラインを強制的に重ねる枠 */
+    .video-overlay-container {
+        position: relative;
+        width: 100%;
+        max-height: 480px;
+    }
+    div[data-testid="stVideo"] {
+        position: relative;
+        z-index: 1;
+    }
+    div[data-testid="stImage"] img {
+        max-height: 480px;
+        width: auto !important;
+        margin: 0 auto;
+        object-fit: contain;
+    }
 </style>
 """,
     unsafe_allow_html=True,
@@ -28,7 +44,6 @@ uploaded_file = st.file_uploader(
 )
 
 if uploaded_file is not None:
-    # 動画を一時ファイルとしてディスクに書き出し（Base64化しないため超軽量）
     tfile = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
     tfile.write(uploaded_file.getvalue())
     tfile.close()
@@ -68,7 +83,7 @@ if uploaded_file is not None:
 
             play_mode = st.radio(
                 "モード選択",
-                ["🎥 動画再生（超軽量・再生/ストップ自由）", "🎬 コマ送り解析（キーボード操作対応）"],
+                ["🎥 動画再生（再生/ストップ・スロー再生対応）", "🎬 コマ送り解析（キーボード操作対応）"],
                 horizontal=True,
             )
 
@@ -123,7 +138,7 @@ if uploaded_file is not None:
 
         with col1:
             if "動画再生" in play_mode:
-                # SVGラインの位置計算
+                # SVGライン位置計算
                 svg_lines = ""
                 if show_lines:
                     hy_pct = head_y * 100
@@ -139,7 +154,7 @@ if uploaded_file is not None:
                     by_pct = hand_y * 100 - 6
 
                     svg_lines = f"""
-                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position: absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:10;">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position: absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:99;">
                         <line x1="0" y1="{hy_pct}%" x2="100%" y2="{hy_pct}%" stroke="red" stroke-width="0.8" />
                         <line x1="{x1}%" y1="{y1}%" x2="{x2}%" y2="{y2}%" stroke="rgb(0,100,255)" stroke-width="0.8" />
                         <line x1="{hx_pct}%" y1="0" x2="{hx_pct}%" y2="100%" stroke="yellow" stroke-width="0.8" />
@@ -147,18 +162,17 @@ if uploaded_file is not None:
                     </svg>
                     """
 
-                # 動画プレイヤーの上にSVGラインを重ねる枠組み
+                # 動画要素とSVGラインをレイヤー（z-index）でぴったり重ねる
                 st.markdown(
                     f"""
-                    <div style="position: relative; width: 100%; max-height: 480px;">
+                    <div style="position: relative; width: 100%; margin-bottom: -60px;">
                         {svg_lines}
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
-                # Streamlit標準の超軽量動画プレイヤー
                 st.video(tfile.name)
-                st.caption("※プレイヤー右下メニュー（⋮）や倍速設定からスロー再生や一時停止が可能です。")
+                st.caption("※動画右下の「⋮」メニューから再生速度（スロー再生）を変更できます。")
 
             else:
                 # コマ送りモード
