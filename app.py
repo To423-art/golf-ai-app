@@ -23,6 +23,30 @@ if uploaded_file is not None:
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
     if total_frames > 0:
+        # キーボード左右キー（← / →）対応JS
+        components.html(
+            """
+            <script>
+            const doc = window.parent.document;
+            doc.addEventListener('keydown', function(e) {
+                let sliders = doc.querySelectorAll('input[type="range"]');
+                if (sliders.length > 0) {
+                    let slider = sliders[0];
+                    let val = parseInt(slider.value);
+                    if (e.key === 'ArrowLeft') {
+                        slider.value = Math.max(0, val - 1);
+                        slider.dispatchEvent(new Event('input', { bubbles: true }));
+                    } else if (e.key === 'ArrowRight') {
+                        slider.value = Math.min(parseInt(slider.max), val + 1);
+                        slider.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                }
+            });
+            </script>
+            """,
+            height=0,
+        )
+
         # コマ送り位置のセッション状態初期化
         if "frame_idx" not in st.session_state:
             st.session_state.frame_idx = 0
@@ -78,7 +102,7 @@ if uploaded_file is not None:
                 )
                 st.caption(f"※選択中: {speed_choice}倍速（プレイヤー右下の「⋮」メニューからも自由に変更できます）")
             else:
-                # コマ送り操作用ボタン列
+                # コマ送り操作用ボタン列（スマホ用）
                 b_col1, b_col2, b_col3, b_col4 = st.columns(4)
                 with b_col1:
                     if st.button("⏪ 5コマ戻る", use_container_width=True):
@@ -93,9 +117,9 @@ if uploaded_file is not None:
                     if st.button("5コマ進む ⏩", use_container_width=True):
                         st.session_state.frame_idx = min(total_frames - 1, st.session_state.frame_idx + 5)
 
-                # スライダーでも移動可能（ボタン操作と連動）
+                # スライダー（キーボード操作 ＆ ボタン操作と全連動）
                 frame_idx = st.slider(
-                    "🎬 フレーム選択", 0, total_frames - 1, st.session_state.frame_idx
+                    "🎬 フレーム選択（キーボード ← → キー操作可）", 0, total_frames - 1, st.session_state.frame_idx
                 )
                 st.session_state.frame_idx = frame_idx
 
