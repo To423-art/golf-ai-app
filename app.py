@@ -8,30 +8,14 @@ st.set_page_config(
     page_title="Golf Swing Analyzer", layout="wide", initial_sidebar_state="collapsed"
 )
 
-# 画面レイアウト・動画と重ね合わせ用CSS
+# 軽量CSS
 st.markdown(
     """
 <style>
     .block-container { padding-top: 0.5rem; padding-bottom: 0rem; max-width: 98%; }
     h1 { font-size: 1.3rem !important; margin-bottom: 0.2rem; }
     .stSlider { padding-top: 0rem; padding-bottom: 0rem; }
-    
-    /* 動画プレイヤーの上にSVGラインを強制的に重ねる枠 */
-    .video-overlay-container {
-        position: relative;
-        width: 100%;
-        max-height: 480px;
-    }
-    div[data-testid="stVideo"] {
-        position: relative;
-        z-index: 1;
-    }
-    div[data-testid="stImage"] img {
-        max-height: 480px;
-        width: auto !important;
-        margin: 0 auto;
-        object-fit: contain;
-    }
+    div[data-testid="stImage"] img { max-height: 460px; width: auto !important; margin: 0 auto; object-fit: contain; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -83,7 +67,7 @@ if uploaded_file is not None:
 
             play_mode = st.radio(
                 "モード選択",
-                ["🎥 動画再生（再生/ストップ・スロー再生対応）", "🎬 コマ送り解析（キーボード操作対応）"],
+                ["🎬 コマ送り解析（キーボード操作対応）", "🎥 動画再生（通常 / スロー再生対応）"],
                 horizontal=True,
             )
 
@@ -101,7 +85,7 @@ if uploaded_file is not None:
                 hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.48)
                 hand_y = st.slider("手元高さ", 0.0, 1.0, 0.60)
 
-        # 補助ライン描画用（OpenCVコマ送り用）
+        # OpenCV直線描画処理
         def draw_lines_opencv(frame_img):
             h, w, _ = frame_img.shape
             img_copy = frame_img.copy()
@@ -138,41 +122,8 @@ if uploaded_file is not None:
 
         with col1:
             if "動画再生" in play_mode:
-                # SVGライン位置計算
-                svg_lines = ""
-                if show_lines:
-                    hy_pct = head_y * 100
-                    hx_pct = hip_x * 100
-                    angle_rad = np.radians(tilt_angle)
-                    dx_pct = np.sin(angle_rad) * 40
-                    dy_pct = np.cos(angle_rad) * 40
-                    ax_pct = axis_x * 100
-                    ay_pct = hy_pct + 15
-                    x1, y1 = ax_pct - dx_pct, ay_pct - dy_pct
-                    x2, y2 = ax_pct + dx_pct, ay_pct + dy_pct
-                    bx_pct = hand_x * 100 - 6
-                    by_pct = hand_y * 100 - 6
-
-                    svg_lines = f"""
-                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position: absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:99;">
-                        <line x1="0" y1="{hy_pct}%" x2="100%" y2="{hy_pct}%" stroke="red" stroke-width="0.8" />
-                        <line x1="{x1}%" y1="{y1}%" x2="{x2}%" y2="{y2}%" stroke="rgb(0,100,255)" stroke-width="0.8" />
-                        <line x1="{hx_pct}%" y1="0" x2="{hx_pct}%" y2="100%" stroke="yellow" stroke-width="0.8" />
-                        <rect x="{bx_pct}%" y="{by_pct}%" width="12%" height="12%" stroke="lime" stroke-width="0.8" fill="none" />
-                    </svg>
-                    """
-
-                # 動画要素とSVGラインをレイヤー（z-index）でぴったり重ねる
-                st.markdown(
-                    f"""
-                    <div style="position: relative; width: 100%; margin-bottom: -60px;">
-                        {svg_lines}
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
                 st.video(tfile.name)
-                st.caption("※動画右下の「⋮」メニューから再生速度（スロー再生）を変更できます。")
+                st.caption("※動画右下の「⋮」メニューから再生速度（0.5x, 0.25xスロー再生）を変更できます。")
 
             else:
                 # コマ送りモード
