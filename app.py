@@ -1,5 +1,3 @@
-import base64
-import os
 import tempfile
 import cv2
 import numpy as np
@@ -10,7 +8,7 @@ st.set_page_config(
     page_title="Golf Swing Analyzer", layout="wide", initial_sidebar_state="collapsed"
 )
 
-# 画面レイアウトの最適化CSS
+# 超軽量な画面レイアウトCSS
 st.markdown(
     """
 <style>
@@ -30,11 +28,9 @@ uploaded_file = st.file_uploader(
 )
 
 if uploaded_file is not None:
-    video_bytes = uploaded_file.read()
-    video_b64 = base64.b64encode(video_bytes).decode()
-
+    # 動画を一時ファイルとしてディスクに書き出し（Base64化しないため超軽量）
     tfile = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
-    tfile.write(video_bytes)
+    tfile.write(uploaded_file.getvalue())
     tfile.close()
 
     cap = cv2.VideoCapture(tfile.name)
@@ -72,17 +68,9 @@ if uploaded_file is not None:
 
             play_mode = st.radio(
                 "モード選択",
-                ["🎥 動画再生（再生/ストップ・速度変更）", "🎬 コマ送り解析（キーボード操作対応）"],
+                ["🎥 動画再生（超軽量・再生/ストップ自由）", "🎬 コマ送り解析（キーボード操作対応）"],
                 horizontal=True,
             )
-
-            if "動画再生" in play_mode:
-                speed_val = st.select_slider(
-                    "再生速度",
-                    options=[0.25, 0.5, 1.0],
-                    value=0.5,
-                    format_func=lambda x: f"{x}x"
-                )
 
             st.markdown("---")
             st.markdown("### 🎯 補助ライン調整")
@@ -98,7 +86,7 @@ if uploaded_file is not None:
                 hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.48)
                 hand_y = st.slider("手元高さ", 0.0, 1.0, 0.60)
 
-        # SVGライン描画関数
+        # 補助ライン描画用（OpenCVコマ送り用）
         def draw_lines_opencv(frame_img):
             h, w, _ = frame_img.shape
             img_copy = frame_img.copy()
@@ -135,7 +123,7 @@ if uploaded_file is not None:
 
         with col1:
             if "動画再生" in play_mode:
-                # SVGオーバーレイ付きの超軽量動画プレイヤー
+                # SVGラインの位置計算
                 svg_lines = ""
                 if show_lines:
                     hy_pct = head_y * 100
@@ -159,19 +147,18 @@ if uploaded_file is not None:
                     </svg>
                     """
 
-                player_html = f"""
-                <div style="position: relative; width: 100%; height: 480px; background: #000; border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center;">
-                    <video id="golf-video" controls autoplay loop style="max-width: 100%; max-height: 100%; object-fit: contain;">
-                        <source src="data:video/mp4;base64,{video_b64}" type="video/mp4">
-                    </video>
-                    {svg_lines}
-                </div>
-                <script>
-                    var vid = document.getElementById('golf-video');
-                    if (vid) {{ vid.playbackRate = {speed_val}; }}
-                </script>
-                """
-                components.html(player_html, height=490)
+                # 動画プレイヤーの上にSVGラインを重ねる枠組み
+                st.markdown(
+                    f"""
+                    <div style="position: relative; width: 100%; max-height: 480px;">
+                        {svg_lines}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                # Streamlit標準の超軽量動画プレイヤー
+                st.video(tfile.name)
+                st.caption("※プレイヤー右下メニュー（⋮）や倍速設定からスロー再生や一時停止が可能です。")
 
             else:
                 # コマ送りモード
@@ -196,7 +183,3 @@ if uploaded_file is not None:
                     )
 
     cap.release()
-    try:
-        os.remove(tfile.name)
-    except Exception:
-        pass
