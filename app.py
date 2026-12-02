@@ -51,13 +51,13 @@ if uploaded_file is not None:
 
             c_a, c_b = st.columns(2)
             with c_a:
- head_y = st.slider("🔴 頭の高さ", 0.0, 1.0, 0.34)
- axis_x = st.slider("🔵 軸の位置", 0.0, 1.0, 0.19)
- tilt_angle = st.slider("前傾角度", -45, 45, -29)
+                head_y = st.slider("🔴 頭の高さ", 0.0, 1.0, 0.34)
+                axis_x = st.slider("🔵 軸の位置", 0.0, 1.0, 0.19)
+                tilt_angle = st.slider("前傾角度", -45, 45, -29)
             with c_b:
- hip_x = st.slider("🟡 お尻の位置", 0.0, 1.0, 0.12)
- hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.37)
- hand_y = st.slider("手元高さ", 0.0, 1.0, 0.60)
+                hip_x = st.slider("🟡 お尻の位置", 0.0, 1.0, 0.12)
+                hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.37)
+                hand_y = st.slider("手元高さ", 0.0, 1.0, 0.60)
 
         with col1:
             if "動画再生" in play_mode:
@@ -78,7 +78,7 @@ if uploaded_file is not None:
                 )
                 st.caption(f"※選択中: {speed_choice}倍速（プレイヤー右下の「⋮」メニューからも自由に変更できます）")
             else:
-                # コマ送り操作用ボタン列（スマホ用）
+                # コマ送り操作用ボタン列
                 b_col1, b_col2, b_col3, b_col4 = st.columns(4)
                 with b_col1:
                     if st.button("⏪ 5コマ戻る", use_container_width=True):
@@ -93,35 +93,11 @@ if uploaded_file is not None:
                     if st.button("5コマ進む ⏩", use_container_width=True):
                         st.session_state.frame_idx = min(total_frames - 1, st.session_state.frame_idx + 5)
 
-                # スライダー（キーボード操作 ＆ ボタン操作と全連動）
+                # スライダーでも移動可能（ボタン操作と連動）
                 frame_idx = st.slider(
-                    "🎬 フレーム選択（キーボード ← → キー操作可）", 0, total_frames - 1, st.session_state.frame_idx
+                    "🎬 フレーム選択", 0, total_frames - 1, st.session_state.frame_idx
                 )
                 st.session_state.frame_idx = frame_idx
-
-                # 確実にキーボード（← / →）を受け取るためのJSコードをスライダー直下に配置
-                components.html(
-                    """
-                    <script>
-                    const pDoc = window.parent.document;
-                    pDoc.onkeydown = function(e) {
-                        let sliders = pDoc.querySelectorAll('input[type="range"]');
-                        if (sliders.length > 0) {
-                            let slider = sliders[0];
-                            let val = parseInt(slider.value);
-                            if (e.key === 'ArrowLeft') {
-                                slider.value = Math.max(0, val - 1);
-                                slider.dispatchEvent(new Event('input', { bubbles: true }));
-                            } else if (e.key === 'ArrowRight') {
-                                slider.value = Math.min(parseInt(slider.max), val + 1);
-                                slider.dispatchEvent(new Event('input', { bubbles: true }));
-                            }
-                        }
-                    };
-                    </script>
-                    """,
-                    height=0,
-                )
 
                 cap.set(cv2.CAP_PROP_POS_FRAMES, st.session_state.frame_idx)
                 ret, frame = cap.read()
