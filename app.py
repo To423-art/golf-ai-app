@@ -47,12 +47,12 @@ if uploaded_file is not None:
 
             c_a, c_b = st.columns(2)
             with c_a:
-                head_y = st.slider("🔴 頭の高さ", 0.0, 1.0, 0.25)
-                axis_x = st.slider("🔵 軸の位置", 0.0, 1.0, 0.55)
-                tilt_angle = st.slider("前傾角度", -45, 45, 15)
+                head_y = st.slider("🔴 頭の高さ", 0.0, 1.0, 0.34)
+                axis_x = st.slider("🔵 軸の位置", 0.0, 1.0, 0.19)
+                tilt_angle = st.slider("前傾角度", -45, 45, -29)
             with c_b:
-                hip_x = st.slider("🟡 お尻の位置", 0.0, 1.0, 0.42)
-                hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.48)
+                hip_x = st.slider("🟡 お尻の位置", 0.0, 1.0, 0.12)
+                hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.37)
                 hand_y = st.slider("手元高さ", 0.0, 1.0, 0.60)
 
         with col1:
