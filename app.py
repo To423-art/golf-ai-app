@@ -30,8 +30,11 @@ uploaded_file = st.file_uploader(
 )
 
 if uploaded_file is not None:
+    video_bytes = uploaded_file.read()
+    video_b64 = base64.b64encode(video_bytes).decode()
+
     tfile = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
-    tfile.write(uploaded_file.read())
+    tfile.write(video_bytes)
     tfile.close()
 
     cap = cv2.VideoCapture(tfile.name)
@@ -69,7 +72,7 @@ if uploaded_file is not None:
 
             play_mode = st.radio(
                 "モード選択",
-                ["🎬 コマ送り解析（キーボード操作対応）", "🎥 動画再生（通常 / スロー）"],
+                ["🎥 動画再生（再生/ストップ・速度変更）", "🎬 コマ送り解析（キーボード操作対応）"],
                 horizontal=True,
             )
 
@@ -95,8 +98,8 @@ if uploaded_file is not None:
                 hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.48)
                 hand_y = st.slider("手元高さ", 0.0, 1.0, 0.60)
 
-        # ライン描画関数
-        def draw_lines(frame_img):
+        # SVGライン描画関数
+        def draw_lines_opencv(frame_img):
             h, w, _ = frame_img.shape
             img_copy = frame_img.copy()
             if show_lines:
@@ -132,37 +135,40 @@ if uploaded_file is not None:
 
         with col1:
             if "動画再生" in play_mode:
-                # 動画の全フレームにラインを描画してHTML5キャンバス再生
-                # ※メモリ負荷軽減のためステップサンプリング（最大150コマ程度）
-                step = max(1, total_frames // 150)
-                b64_frames = []
-                
-                for f_idx in range(0, total_frames, step):
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
-                    ret, frame = cap.read()
-                    if ret:
-                        img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                        img_drawn = draw_lines(img)
-                        _, encoded = cv2.imencode(".jpg", cv2.cvtColor(img_drawn, cv2.COLOR_RGB2BGR), [int(cv2.IMWRITE_JPEG_QUALITY), 75])
-                        b64_frames.append(base64.b64encode(encoded).decode())
+                # SVGオーバーレイ付きの超軽量動画プレイヤー
+                svg_lines = ""
+                if show_lines:
+                    hy_pct = head_y * 100
+                    hx_pct = hip_x * 100
+                    angle_rad = np.radians(tilt_angle)
+                    dx_pct = np.sin(angle_rad) * 40
+                    dy_pct = np.cos(angle_rad) * 40
+                    ax_pct = axis_x * 100
+                    ay_pct = hy_pct + 15
+                    x1, y1 = ax_pct - dx_pct, ay_pct - dy_pct
+                    x2, y2 = ax_pct + dx_pct, ay_pct + dy_pct
+                    bx_pct = hand_x * 100 - 6
+                    by_pct = hand_y * 100 - 6
 
-                import json
-                json_frames = json.dumps(b64_frames)
-                fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-                delay = int((1000 / (fps / step)) / speed_val)
+                    svg_lines = f"""
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position: absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:10;">
+                        <line x1="0" y1="{hy_pct}%" x2="100%" y2="{hy_pct}%" stroke="red" stroke-width="0.8" />
+                        <line x1="{x1}%" y1="{y1}%" x2="{x2}%" y2="{y2}%" stroke="rgb(0,100,255)" stroke-width="0.8" />
+                        <line x1="{hx_pct}%" y1="0" x2="{hx_pct}%" y2="100%" stroke="yellow" stroke-width="0.8" />
+                        <rect x="{bx_pct}%" y="{by_pct}%" width="12%" height="12%" stroke="lime" stroke-width="0.8" fill="none" />
+                    </svg>
+                    """
 
                 player_html = f"""
-                <div style="width:100%; text-align:center; background:#000; border-radius:8px; overflow:hidden;">
-                    <img id="player-img" src="data:image/jpeg;base64,{b64_frames[0]}" style="max-height:480px; width:auto; object-fit:contain;" />
+                <div style="position: relative; width: 100%; height: 480px; background: #000; border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center;">
+                    <video id="golf-video" controls autoplay loop style="max-width: 100%; max-height: 100%; object-fit: contain;">
+                        <source src="data:video/mp4;base64,{video_b64}" type="video/mp4">
+                    </video>
+                    {svg_lines}
                 </div>
                 <script>
-                    var frames = {json_frames};
-                    var current = 0;
-                    var delay = {delay};
-                    setInterval(function() {{
-                        current = (current + 1) % frames.length;
-                        document.getElementById('player-img').src = "data:image/jpeg;base64," + frames[current];
-                    }}, delay);
+                    var vid = document.getElementById('golf-video');
+                    if (vid) {{ vid.playbackRate = {speed_val}; }}
                 </script>
                 """
                 components.html(player_html, height=490)
@@ -181,7 +187,7 @@ if uploaded_file is not None:
 
                 if ret:
                     img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    img_with_lines = draw_lines(img)
+                    img_with_lines = draw_lines_opencv(img)
 
                     st.image(
                         img_with_lines,
