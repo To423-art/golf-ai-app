@@ -1,6 +1,6 @@
+import tempfile
 import cv2
 import numpy as np
-import tempfile
 import streamlit as st
 
 st.set_page_config(page_title="Golf Swing Analyzer", layout="wide")
@@ -8,28 +8,22 @@ st.set_page_config(page_title="Golf Swing Analyzer", layout="wide")
 st.title("⛳️ 自分専用 AIゴルフスイング解析")
 st.write("通常・スロー再生 ＆ 自由調整ライン付きコマ送り解析")
 
-# サイドバー：ライン設定
+# サイドバー
 st.sidebar.header("🎯 補助ラインの自由調整")
 show_lines = st.sidebar.checkbox("補助ラインを表示する", value=True)
-
-st.sidebar.subheader("🔴 頭の位置（赤線）")
 head_y = st.sidebar.slider("頭の高さ", 0.0, 1.0, 0.25)
-
-st.sidebar.subheader("🔵 スイング軸・前傾（青線）")
 axis_x = st.sidebar.slider("軸の位置（左右）", 0.0, 1.0, 0.55)
 tilt_angle = st.sidebar.slider("前傾角度", -45, 45, 15)
-
-st.sidebar.subheader("🟡 お尻の壁（黄線）")
 hip_x = st.sidebar.slider("お尻の位置（左右）", 0.0, 1.0, 0.42)
-
-st.sidebar.subheader("🟢 手元の通り道（緑枠）")
 hand_x = st.sidebar.slider("手元の左右位置", 0.0, 1.0, 0.48)
 hand_y = st.sidebar.slider("手元の高さ位置", 0.0, 1.0, 0.60)
 
-# 動画アップロード（注意書きを追加）
-st.caption("※200MBを超える動画はアップロードできません。スマホ写真アプリでスイング部分だけ（数秒）に切り取って（トリミング）ご使用ください。")
+# アップロード注意書き
+st.caption(
+    "※200MBを超える動画はエラーになります。スマホで数秒にトリミングしてご使用ください。"
+)
 uploaded_file = st.file_uploader(
-    "スイング動画をアップロード (mp4, mov / 200MB以下)", type=["mp4", "mov"]
+    "スイング動画を選択 (mp4, mov / 200MB以下)", type=["mp4", "mov"]
 )
 
 if uploaded_file is not None:
@@ -39,7 +33,6 @@ if uploaded_file is not None:
     cap = cv2.VideoCapture(tfile.name)
     frames = []
 
-    # 動画フレームの読み込み
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret:
@@ -49,22 +42,20 @@ if uploaded_file is not None:
     cap.release()
 
     if len(frames) > 0:
-        st.success(f"動画の読み込み完了！ 全 {len(frames)} フレーム")
+        st.success(f"読み込み完了（全 {len(frames)} フレーム）")
 
-        # コマ送りスライダー
         frame_idx = st.slider(
             "🎬 コマ送り（フレーム選択）", 0, len(frames) - 1, 0
         )
         img = frames[frame_idx].copy()
         h, w, _ = img.shape
 
-        # 補助ライン描画
         if show_lines:
-            # 🔴 頭の高さ（赤線）
+            # 赤線（頭）
             hy = int(h * head_y)
             cv2.line(img, (0, hy), (w, hy), (255, 0, 0), 2)
 
-            # 🔵 スイング軸＆前傾（青線）
+            # 青線（軸）
             ax = int(w * axis_x)
             angle_rad = np.radians(tilt_angle)
             dx = int(np.sin(angle_rad) * h * 0.5)
@@ -77,11 +68,11 @@ if uploaded_file is not None:
                 2,
             )
 
-            # 🟡 お尻の壁（黄線）
+            # 黄線（お尻）
             hx = int(w * hip_x)
             cv2.line(img, (hx, 0), (hx, h), (255, 255, 0), 2)
 
-            # 🟢 手元の通り道（緑枠）
+            # 緑枠（手元）
             hand_px = int(w * hand_x)
             hand_py = int(h * hand_y)
             box_w, box_h = int(w * 0.12), int(h * 0.12)
@@ -93,8 +84,4 @@ if uploaded_file is not None:
                 2,
             )
 
-        st.image(
-            img,
-            caption=f"Frame {frame_idx + 1} / {len(frames)}",
-            use_column_width=True,
-        )
+        st.image(img, use_column_width=True)
