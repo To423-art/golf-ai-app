@@ -23,13 +23,17 @@ if uploaded_file is not None:
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
     if total_frames > 0:
+        # コマ送り位置のセッション状態初期化
+        if "frame_idx" not in st.session_state:
+            st.session_state.frame_idx = 0
+
         col1, col2 = st.columns([1.3, 1])
 
         with col2:
             st.markdown("### ⚙️ 再生モード ＆ 補助ライン")
             play_mode = st.radio(
                 "モード選択",
-                ["🎬 コマ送り解析（線付き・詳細チェック）", "🎥 動画再生（スロー再生・一時停止）"],
+                ["🎬 コマ送り解析（詳細チェック）", "🎥 動画再生（スロー再生・一時停止）"],
                 horizontal=True,
             )
 
@@ -74,10 +78,28 @@ if uploaded_file is not None:
                 )
                 st.caption(f"※選択中: {speed_choice}倍速（プレイヤー右下の「⋮」メニューからも自由に変更できます）")
             else:
+                # コマ送り操作用ボタン列
+                b_col1, b_col2, b_col3, b_col4 = st.columns(4)
+                with b_col1:
+                    if st.button("⏪ 5コマ戻る", use_container_width=True):
+                        st.session_state.frame_idx = max(0, st.session_state.frame_idx - 5)
+                with b_col2:
+                    if st.button("◀️ 1コマ戻る", use_container_width=True):
+                        st.session_state.frame_idx = max(0, st.session_state.frame_idx - 1)
+                with b_col3:
+                    if st.button("1コマ進む ▶️", use_container_width=True):
+                        st.session_state.frame_idx = min(total_frames - 1, st.session_state.frame_idx + 1)
+                with b_col4:
+                    if st.button("5コマ進む ⏩", use_container_width=True):
+                        st.session_state.frame_idx = min(total_frames - 1, st.session_state.frame_idx + 5)
+
+                # スライダーでも移動可能（ボタン操作と連動）
                 frame_idx = st.slider(
-                    "🎬 コマ送り（フレーム選択）", 0, total_frames - 1, 0
+                    "🎬 フレーム選択", 0, total_frames - 1, st.session_state.frame_idx
                 )
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                st.session_state.frame_idx = frame_idx
+
+                cap.set(cv2.CAP_PROP_POS_FRAMES, st.session_state.frame_idx)
                 ret, frame = cap.read()
 
                 if ret:
@@ -103,6 +125,6 @@ if uploaded_file is not None:
                         box_w, box_h = int(w * 0.12), int(h * 0.12)
                         cv2.rectangle(img, (hand_px - box_w // 2, hand_py - box_h // 2), (hand_px + box_w // 2, hand_py + box_h // 2), (0, 255, 0), 2)
 
-                    st.image(img, caption=f"Frame {frame_idx + 1} / {total_frames}", use_column_width=True)
+                    st.image(img, caption=f"Frame {st.session_state.frame_idx + 1} / {total_frames}", use_column_width=True)
 
     cap.release()
