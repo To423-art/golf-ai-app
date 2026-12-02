@@ -2,6 +2,7 @@ import tempfile
 import cv2
 import numpy as np
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="Golf Swing Analyzer", layout="wide", initial_sidebar_state="collapsed"
@@ -28,9 +29,17 @@ if uploaded_file is not None:
             st.markdown("### ⚙️ 再生モード ＆ 補助ライン")
             play_mode = st.radio(
                 "モード選択",
-                ["🎬 コマ送り解析（線付き・詳細チェック）", "🎥 動画再生（通常/スロー・一時停止）"],
+                ["🎬 コマ送り解析（線付き・詳細チェック）", "🎥 動画再生（スロー再生・一時停止）"],
                 horizontal=True,
             )
+
+            if "動画再生" in play_mode:
+                speed_choice = st.selectbox(
+                    "再生スピードを選択",
+                    [0.5, 0.25, 1.0],
+                    format_func=lambda x: f"{x}倍速（スロー）" if x < 1.0 else "1.0倍速（通常）",
+                    index=0,
+                )
 
             st.markdown("---")
             st.markdown("### 🎯 補助ライン調整")
@@ -49,7 +58,21 @@ if uploaded_file is not None:
         with col1:
             if "動画再生" in play_mode:
                 st.video(tfile.name)
-                st.caption("※動画右下の「⋮」メニューから再生速度（スロー再生）の切り替えや一時停止が可能です。")
+                
+                # 動画プレイヤーの再生速度を自動セットする軽量スクリプト
+                components.html(
+                    f"""
+                    <script>
+                    const doc = window.parent.document;
+                    const video = doc.querySelector('video');
+                    if (video) {{
+                        video.playbackRate = {speed_choice};
+                    }}
+                    </script>
+                    """,
+                    height=0,
+                )
+                st.caption(f"※選択中: {speed_choice}倍速（プレイヤー右下の「⋮」メニューからも自由に変更できます）")
             else:
                 frame_idx = st.slider(
                     "🎬 コマ送り（フレーム選択）", 0, total_frames - 1, 0
