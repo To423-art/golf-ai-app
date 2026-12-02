@@ -1,3 +1,4 @@
+import base64
 import os
 import tempfile
 import cv2
@@ -17,7 +18,6 @@ st.markdown(
     h1 { font-size: 1.3rem !important; margin-bottom: 0.2rem; }
     .stSlider { padding-top: 0rem; padding-bottom: 0rem; }
     div[data-testid="stImage"] img { max-height: 480px; width: auto !important; margin: 0 auto; object-fit: contain; }
-    div[data-testid="stVideo"] video { max-height: 480px; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -74,10 +74,11 @@ if uploaded_file is not None:
             )
 
             if "動画再生" in play_mode:
-                speed_option = st.select_slider(
+                speed_val = st.select_slider(
                     "再生速度",
-                    options=["0.25x (超スロー)", "0.5x (スロー)", "1.0x (等倍)"],
-                    value="0.5x (スロー)",
+                    options=[0.25, 0.5, 1.0],
+                    value=0.5,
+                    format_func=lambda x: f"{x}x"
                 )
 
             st.markdown("---")
@@ -94,11 +95,10 @@ if uploaded_file is not None:
                 hand_x = st.slider("🟢 手元左右", 0.0, 1.0, 0.48)
                 hand_y = st.slider("手元高さ", 0.0, 1.0, 0.60)
 
-        # 共通の描画関数
-        def draw_lines_on_frame(frame_img):
+        # ライン描画関数
+        def draw_lines(frame_img):
             h, w, _ = frame_img.shape
             img_copy = frame_img.copy()
-
             if show_lines:
                 hy = int(h * head_y)
                 cv2.line(img_copy, (0, hy), (w, hy), (255, 0, 0), 2)
@@ -132,8 +132,40 @@ if uploaded_file is not None:
 
         with col1:
             if "動画再生" in play_mode:
-                st.video(tfile.name, start_time=0)
-                st.caption("※動画再生時は標準プレイヤーの右下メニュー（⋮）から再生速度を変更できます。")
+                # 動画の全フレームにラインを描画してHTML5キャンバス再生
+                # ※メモリ負荷軽減のためステップサンプリング（最大150コマ程度）
+                step = max(1, total_frames // 150)
+                b64_frames = []
+                
+                for f_idx in range(0, total_frames, step):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
+                    ret, frame = cap.read()
+                    if ret:
+                        img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                        img_drawn = draw_lines(img)
+                        _, encoded = cv2.imencode(".jpg", cv2.cvtColor(img_drawn, cv2.COLOR_RGB2BGR), [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+                        b64_frames.append(base64.b64encode(encoded).decode())
+
+                import json
+                json_frames = json.dumps(b64_frames)
+                fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+                delay = int((1000 / (fps / step)) / speed_val)
+
+                player_html = f"""
+                <div style="width:100%; text-align:center; background:#000; border-radius:8px; overflow:hidden;">
+                    <img id="player-img" src="data:image/jpeg;base64,{b64_frames[0]}" style="max-height:480px; width:auto; object-fit:contain;" />
+                </div>
+                <script>
+                    var frames = {json_frames};
+                    var current = 0;
+                    var delay = {delay};
+                    setInterval(function() {{
+                        current = (current + 1) % frames.length;
+                        document.getElementById('player-img').src = "data:image/jpeg;base64," + frames[current];
+                    }}, delay);
+                </script>
+                """
+                components.html(player_html, height=490)
 
             else:
                 # コマ送りモード
@@ -149,7 +181,7 @@ if uploaded_file is not None:
 
                 if ret:
                     img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    img_with_lines = draw_lines_on_frame(img)
+                    img_with_lines = draw_lines(img)
 
                     st.image(
                         img_with_lines,
