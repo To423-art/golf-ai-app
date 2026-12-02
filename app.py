@@ -26,19 +26,10 @@ st.sidebar.subheader("🟢 手元の通り道（緑枠）")
 hand_x = st.sidebar.slider("手元の左右位置", 0.0, 1.0, 0.48)
 hand_y = st.sidebar.slider("手元の高さ位置", 0.0, 1.0, 0.60)
 
-# モード選択（方法1 vs 方法3）
-st.subheader("⚙️ 読み込みモードの選択")
-load_mode = st.radio(
-    "動画の読み込み方法を選んでください：",
-    (
-        "高画質モード【おすすめ・要トリミング】（※スマホで数秒に切った200MB以下の動画用）",
-        "自動軽量化モード（※動画のサイズを自動圧縮して動作を軽くします）",
-    ),
-)
-
-# 動画アップロード
+# 動画アップロード（注意書きを追加）
+st.caption("※200MBを超える動画はアップロードできません。スマホ写真アプリでスイング部分だけ（数秒）に切り取って（トリミング）ご使用ください。")
 uploaded_file = st.file_uploader(
-    "スイング動画をアップロード (mp4, mov)", type=["mp4", "mov"]
+    "スイング動画をアップロード (mp4, mov / 200MB以下)", type=["mp4", "mov"]
 )
 
 if uploaded_file is not None:
@@ -48,24 +39,11 @@ if uploaded_file is not None:
     cap = cv2.VideoCapture(tfile.name)
     frames = []
 
-    # 読み込み処理
+    # 動画フレームの読み込み
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret:
             break
-
-        # 自動軽量化モードが選ばれている場合のみリサイズ処理を行う
-        if "自動軽量化モード" in load_mode:
-            h, w, _ = frame.shape
-            max_width = 960
-            if w > max_width:
-                scale = max_width / w
-                new_w = max_width
-                new_h = int(h * scale)
-                frame = cv2.resize(
-                    frame, (new_w, new_h), interpolation=cv2.INTER_AREA
-                )
-
         frames.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
     cap.release()
