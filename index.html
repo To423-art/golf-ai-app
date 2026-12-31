@@ -639,7 +639,7 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
         parts.push({ inline_data: { mime_type: 'image/jpeg', data: curBase64 } });
 
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts }] }) }
         );
         const data = await res.json();
@@ -686,7 +686,6 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       camCtx.lineWidth = 2;
 
       if (guideMode === 'rear') {
-        // 後方ガイド：赤＝頭の高さ、黄＝お尻の壁、緑枠＝手元の目安、白＝飛球線
         camCtx.strokeStyle = 'rgba(255, 59, 48, 0.8)';
         camCtx.beginPath(); camCtx.moveTo(0, h * 0.25); camCtx.lineTo(w, h * 0.25); camCtx.stroke();
         camCtx.strokeStyle = 'rgba(255, 214, 10, 0.8)';
@@ -696,7 +695,6 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
         camCtx.strokeStyle = 'rgba(48, 209, 88, 0.8)';
         camCtx.strokeRect(w * 0.44, h * 0.52, w * 0.14, h * 0.14);
       } else {
-        // 正面ガイド：青＝センター軸、赤＝頭、白＝スタンス幅
         camCtx.strokeStyle = 'rgba(10, 132, 255, 0.8)';
         camCtx.beginPath(); camCtx.moveTo(w * 0.5, 0); camCtx.lineTo(w * 0.5, h); camCtx.stroke();
         camCtx.strokeStyle = 'rgba(255, 59, 48, 0.8)';
