@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Golf Swing Analyzer + AI Coach</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 8px;
+      min-height: 100vh;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 6px;
+    }
+    .header h1 { font-size: 16px; white-space: nowrap; }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .tab-btn {
+      flex: 1;
+      background: #1e293b;
+      color: #94a3b8;
+      border: 1px solid #334155;
+      padding: 8px 4px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: #3b82f6;
+      color: #fff;
+      border-color: #2563eb;
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .file-btn {
+      background: #22c55e;
+      color: #052e16;
+      font-weight: bold;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    input[type="file"] { display: none; }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 10px;
+      align-items: start;
+    }
+    @media (max-width: 768px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .viewer-box {
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 240px;
+    }
+    video {
+      width: 100%;
+      max-height: 68vh;
+      display: block;
+      object-fit: contain;
+    }
+    canvas.overlay-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+    .controls-panel {
+      background: #1e293b;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    button {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      padding: 8px 6px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      flex: 1;
+    }
+    button:active { background: #475569; }
+    button.primary { background: #3b82f6; border-color: #2563eb; }
+    button.danger { background: #ef4444; border-color: #dc2626; }
+    button.ai-btn {
+      width: 100%;
+      background: #8b5cf6;
+      border-color: #7c3aed;
+      padding: 10px;
+      font-size: 13px;
+    }
+    button:disabled { background: #475569; border-color: #334155; cursor: not-allowed; opacity: 0.7; }
+    select, input[type="password"], input[type="text"], textarea {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      width: 100%;
+    }
+    textarea { min-height: 110px; line-height: 1.5; resize: vertical; }
+    .seek-bar { width: 100%; margin: 6px 0; }
+    .time-info { font-size: 11px; color: #94a3b8; text-align: center; margin-bottom: 6px; }
+    .sliders-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #334155;
+    }
+    .slider-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      margin-bottom: 2px;
+    }
+    .slider-item input[type="range"] { width: 100%; }
+    .ai-box {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #334155;
+    }
+    .ai-result {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      max-height: 240px;
+      overflow-y: auto;
+      margin-top: 6px;
+      display: none;
+    }
+    .ref-preview {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #0f172a;
+      padding: 6px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+    .ref-preview img { width: 64px; height: 48px; object-fit: cover; border-radius: 4px; border: 1px solid #475569; }
+    .hint { font-size: 11px; color: #94a3b8; line-height: 1.4; margin-top: 4px; }
+    details { margin-bottom: 8px; font-size: 12px; }
+    details summary { cursor: pointer; color: #94a3b8; margin-bottom: 4px; }
+    .key-row { display: flex; gap: 6px; }
+    .key-row button { flex: 0 0 auto; padding: 6px 12px; }
+    .guide-badge {
+      position: absolute;
+      top: 8px; left: 8px;
+      background: rgba(15, 23, 42, 0.75);
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      pointer-events: none;
+    }
+    .rec-dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      background: #ef4444;
+      border-radius: 50%;
+      margin-right: 4px;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>⛳ Golf AI Coach</h1>
+    <label class="file-btn">
+      動画を選ぶ
+      <input type="file" id="fileInput" accept="video/*">
+    </label>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="analyze">🎬 解析＆AI</button>
+    <button class="tab-btn" data-tab="camera">📷 ガイド撮影</button>
+    <button class="tab-btn" data-tab="chart">📋 マイカルテ</button>
+  </div>
+
+  <!-- 解析＆AIコーチ タブ -->
+  <div id="tab-analyze" class="tab-content active">
+    <div class="layout">
+      <div>
+        <div class="viewer-box">
+          <video id="video" playsinline muted></video>
+          <canvas id="overlay" class="overlay-canvas"></canvas>
+        </div>
+        <input type="range" id="seekBar" class="seek-bar" min="0" max="100" step="0.01" value="0">
+        <div class="time-info" id="timeInfo">動画を選ぶか「📷 ガイド撮影」で録画してください</div>
+        <div class="row">
+          <button id="back5">⏪ 5</button>
+          <button id="back1">◀ 1</button>
+          <button id="playPause" class="primary">▶ 再生</button>
+          <button id="fwd1">1 ▶</button>
+          <button id="fwd5">5 ⏩</button>
+        </div>
+        <div class="row">
+          <button id="mark1">「1」記録</button>
+          <button id="mark2">「2」記録</button>
+          <button id="mark3">「3」記録</button>
+        </div>
+      </div>
+
+      <div class="controls-panel">
+        <div class="row" style="justify-content: space-between;">
+          <label><input type="checkbox" id="showLines" checked> 補助ライン</label>
+          <div style="display:flex; align-items:center; gap:4px;">
+            <span>速度</span>
+            <select id="speedSelect" style="width:auto;">
+              <option value="0.25">0.25x</option>
+              <option value="0.5" selected>0.5x</option>
+              <option value="1">1.0x</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sliders-grid">
+          <div class="slider-item">
+            <label><span>🔴 頭の高さ</span><span id="valHeadY">0.34</span></label>
+            <input type="range" id="headY" min="0" max="1" step="0.01" value="0.34">
+          </div>
+          <div class="slider-item">
+            <label><span>🟡 お尻の位置</span><span id="valHipX">0.12</span></label>
+            <input type="range" id="hipX" min="0" max="1" step="0.01" value="0.12">
+          </div>
+          <div class="slider-item">
+            <label><span>🔵 軸の位置</span><span id="valAxisX">0.19</span></label>
+            <input type="range" id="axisX" min="0" max="1" step="0.01" value="0.19">
+          </div>
+          <div class="slider-item">
+            <label><span>🟢 手元左右</span><span id="valHandX">0.37</span></label>
+            <input type="range" id="handX" min="0" max="1" step="0.01" value="0.37">
+          </div>
+          <div class="slider-item">
+            <label><span>前傾角度</span><span id="valTilt">-29°</span></label>
+            <input type="range" id="tiltAngle" min="-45" max="45" step="1" value="-29">
+          </div>
+          <div class="slider-item">
+            <label><span>手元高さ</span><span id="valHandY">0.60</span></label>
+            <input type="range" id="handY" min="0" max="1" step="0.01" value="0.60">
+          </div>
+        </div>
+
+        <div class="ai-box">
+          <details id="apiDetails">
+            <summary>🔑 API設定（端末内のみ保存）</summary>
+            <div class="key-row">
+              <input type="password" id="apiKeyInput" placeholder="Gemini APIキー (AIza...)">
+              <button id="saveKeyBtn">保存</button>
+            </div>
+            <div id="keyStatus" class="hint"></div>
+          </details>
+
+          <div class="row">
+            <select id="clubSelect" style="flex:1;">
+              <option value="ドライバー">ドライバー</option>
+              <option value="アイアン">アイアン</option>
+              <option value="ウェッジ">ウェッジ</option>
+              <option value="素振り">素振り</option>
+            </select>
+            <select id="phaseSelect" style="flex:1;">
+              <option value="アドレス">アドレス</option>
+              <option value="トップ（1）">トップ（1）</option>
+              <option value="切り返し（2の沈み込み）" selected>切り返し（2）</option>
+              <option value="インパクト">インパクト</option>
+              <option value="フォロースルー（3）">フォロー（3）</option>
+            </select>
+          </div>
+
+          <div class="row">
+            <button id="setRefBtn">📌 今のコマを基準に登録</button>
+            <button id="clearRefBtn" style="flex:0 0 auto; padding:8px 10px;">解除</button>
+          </div>
+          <div id="refBox" class="ref-preview" style="display:none;">
+            <img id="refImg" alt="基準コマ">
+            <span>基準コマ登録済み（比較診断に使います）</span>
+          </div>
+
+          <button id="askAiBtn" class="ai-btn">🤖 AIコーチに診てもらう</button>
+          <div id="aiResult" class="ai-result"></div>
+
+          <button id="saveFrameBtn" style="width:100%; margin-top:6px;">📸 ライン付き画像を保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ガイド付きカメラ撮影 タブ -->
+  <div id="tab-camera" class="tab-content">
+    <div class="viewer-box">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <canvas id="camOverlay" class="overlay-canvas"></canvas>
+      <div id="camBadge" class="guide-badge">ガイド待機中</div>
+    </div>
+    <div class="controls-panel" style="margin-top:8px;">
+      <div class="row">
+        <button id="startCamBtn" class="primary">📷 カメラ起動</button>
+        <button id="guideRearBtn" class="primary">後方ガイド</button>
+        <button id="guideFrontBtn">正面ガイド</button>
+      </div>
+      <div class="row">
+        <button id="recBtn" class="danger" disabled>● 録画開始</button>
+        <button id="stopCamBtn" disabled>■ 停止して解析へ</button>
+      </div>
+      <div class="hint">
+        ・赤い横線＝頭の高さ / 黄色い縦線＝お尻の壁 / 緑の枠＝手元・構えの目安<br>
+        ・「停止して解析へ」を押すと、撮った動画がそのまま解析タブに読み込まれます。
+      </div>
+    </div>
+  </div>
+
+  <!-- マイカルテ タブ -->
+  <div id="tab-chart" class="tab-content">
+    <div class="controls-panel">
+      <p style="font-size:12px; margin-bottom:6px; font-weight:bold;">📝 目標・成功パターン・過去のつまずき（AIコーチが毎回参照します）</p>
+      <textarea id="chartText"></textarea>
+      <div class="row" style="margin-top:8px;">
+        <button id="saveChartBtn" class="primary">💾 カルテを保存</button>
+        <button id="resetChartBtn" style="flex:0 0 auto; padding:8px 10px;">初期値に戻す</button>
+      </div>
+      <div id="chartStatus" class="hint">※この端末のブラウザ内にのみ保存されます。</div>
+    </div>
+  </div>
+
+  <script>
+    const FPS = 30;
+    const FRAME_STEP = 1 / FPS;
+    const KEY_STORAGE = 'golf_gemini_api_key';
+    const CHART_STORAGE = 'golf_my_chart';
+    const DEFAULT_CHART = `【目標】ベスト114から春に100切り。ドライバーのOB・スライスを消すのが最優先。
+【成功パターン】
+・「1」で右足の内側に体重を乗せて絞るように回ると軸がブレない
+・「2」で左のお尻を後ろの壁にトンッと引きながら沈み込む
+・短く持ってのハーフショットが安定する
+【過去のつまずき＆改善法】
+・スライス → 「2」で左膝の脱力＆胸を早く開かない
+・アイアンのシャンク → 腰が前に出ていた。「壁当てドリル」で左のお尻を後ろに引く
+・ドライバーのチキンウィング → フォローで右腕をターゲット方向へ真っ直ぐ放り出し、胸を最後まで回し切る`;
+
+    // タブ切り替え
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+        if (btn.dataset.tab === 'camera') resizeCamCanvas();
+        if (btn.dataset.tab === 'analyze') resizeCanvas();
+      });
+    });
+
+    // マイカルテ
+    const chartText = document.getElementById('chartText');
+    const chartStatus = document.getElementById('chartStatus');
+    chartText.value = localStorage.getItem(CHART_STORAGE) || DEFAULT_CHART;
+    document.getElementById('saveChartBtn').addEventListener('click', () => {
+      localStorage.setItem(CHART_STORAGE, chartText.value);
+      chartStatus.textContent = '✅ マイカルテを保存しました！';
+    });
+    document.getElementById('resetChartBtn').addEventListener('click', () => {
+      chartText.value = DEFAULT_CHART;
+      localStorage.setItem(CHART_STORAGE, DEFAULT_CHART);
+      chartStatus.textContent = '初期値に戻しました。';
+    });
+
+    // APIキー
+    const apiKeyInput = document.getElementById('apiKeyInput');
+    const keyStatus = document.getElementById('keyStatus');
+    const savedKey = localStorage.getItem(KEY_STORAGE) || '';
+    if (savedKey) {
+      apiKeyInput.value = savedKey;
+      keyStatus.textContent = '✅ この端末に保存済み（GitHubには送信されません）';
+    } else {
+      document.getElementById('apiDetails').open = true;
+      keyStatus.textContent = '※Google AI Studioで発行したキーを入力してください';
+    }
+    document.getElementById('saveKeyBtn').addEventListener('click', () => {
+      const k = apiKeyInput.value.trim();
+      if (k) {
+        localStorage.setItem(KEY_STORAGE, k);
+        keyStatus.textContent = '✅ 保存しました！';
+      } else {
+        localStorage.removeItem(KEY_STORAGE);
+        keyStatus.textContent = '削除しました。';
+      }
+    });
+
+    // 解析＆動画プレイヤー
+    const fileInput = document.getElementById('fileInput');
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const seekBar = document.getElementById('seekBar');
+    const timeInfo = document.getElementById('timeInfo');
+    const speedSelect = document.getElementById('speedSelect');
+    const playPause = document.getElementById('playPause');
+    const showLines = document.getElementById('showLines');
+
+    const sliders = {
+      headY: document.getElementById('headY'),
+      hipX: document.getElementById('hipX'),
+      axisX: document.getElementById('axisX'),
+      tiltAngle: document.getElementById('tiltAngle'),
+      handX: document.getElementById('handX'),
+      handY: document.getElementById('handY'),
+    };
+
+    const marks = { 1: null, 2: null, 3: null };
+    let refBase64 = null;
+
+    function resizeCanvas() {
+      canvas.width = video.clientWidth || 1;
+      canvas.height = video.clientHeight || 1;
+      drawLines();
+    }
+
+    function drawLines() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!showLines.checked || !video.videoWidth) return;
+      const w = canvas.width, h = canvas.height;
+      const headY = parseFloat(sliders.headY.value);
+      const hipX = parseFloat(sliders.hipX.value);
+      const axisX = parseFloat(sliders.axisX.value);
+      const tiltAngle = parseFloat(sliders.tiltAngle.value);
+      const handX = parseFloat(sliders.handX.value);
+      const handY = parseFloat(sliders.handY.value);
+
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ff3b30';
+      ctx.beginPath(); ctx.moveTo(0, h * headY); ctx.lineTo(w, h * headY); ctx.stroke();
+
+      const ax = w * axisX;
+      const rad = (tiltAngle * Math.PI) / 180;
+      const dx = Math.sin(rad) * h * 0.5, dy = Math.cos(rad) * h * 0.5;
+      ctx.strokeStyle = '#0a84ff';
+      ctx.beginPath();
+      ctx.moveTo(ax - dx, h * headY - dy + h * 0.2);
+      ctx.lineTo(ax + dx, h * headY + dy + h * 0.2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffd60a';
+      ctx.beginPath(); ctx.moveTo(w * hipX, 0); ctx.lineTo(w * hipX, h); ctx.stroke();
+
+      const px = w * handX, py = h * handY;
+      ctx.strokeStyle = '#30d158';
+      ctx.strokeRect(px - w * 0.06, py - h * 0.06, w * 0.12, h * 0.12);
+    }
+
+    function updateLabels() {
+      document.getElementById('valHeadY').textContent = parseFloat(sliders.headY.value).toFixed(2);
+      document.getElementById('valHipX').textContent = parseFloat(sliders.hipX.value).toFixed(2);
+      document.getElementById('valAxisX').textContent = parseFloat(sliders.axisX.value).toFixed(2);
+      document.getElementById('valHandX').textContent = parseFloat(sliders.handX.value).toFixed(2);
+      document.getElementById('valHandY').textContent = parseFloat(sliders.handY.value).toFixed(2);
+      document.getElementById('valTilt').textContent = `${sliders.tiltAngle.value}°`;
+      drawLines();
+    }
+
+    Object.values(sliders).forEach(el => el.addEventListener('input', updateLabels));
+    showLines.addEventListener('change', drawLines);
+    window.addEventListener('resize', () => { resizeCanvas(); resizeCamCanvas(); });
+
+    fileInput.addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      video.src = URL.createObjectURL(file);
+      video.playbackRate = parseFloat(speedSelect.value);
+    });
+
+    video.addEventListener('loadedmetadata', () => {
+      seekBar.max = video.duration || 100;
+      video.playbackRate = parseFloat(speedSelect.value);
+      resizeCanvas();
+      updateTimeInfo();
+    });
+    video.addEventListener('timeupdate', () => { seekBar.value = video.currentTime; updateTimeInfo(); });
+    video.addEventListener('play', () => { playPause.textContent = '⏸ 停止'; });
+    video.addEventListener('pause', () => { playPause.textContent = '▶ 再生'; });
+
+    function updateTimeInfo() {
+      const cur = Math.round(video.currentTime * FPS);
+      const tot = Math.round((video.duration || 0) * FPS);
+      timeInfo.textContent = `Frame ${cur} / ${tot} (${video.currentTime.toFixed(2)}s)`;
+    }
+
+    function stepFrame(delta) {
+      if (!video.duration) return;
+      video.pause();
+      video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta * FRAME_STEP));
+    }
+
+    document.getElementById('back5').addEventListener('click', () => stepFrame(-5));
+    document.getElementById('back1').addEventListener('click', () => stepFrame(-1));
+    document.getElementById('fwd1').addEventListener('click', () => stepFrame(1));
+    document.getElementById('fwd5').addEventListener('click', () => stepFrame(5));
+    playPause.addEventListener('click', () => { if (!video.src) return; video.paused ? video.play() : video.pause(); });
+    seekBar.addEventListener('input', () => { video.pause(); video.currentTime = parseFloat(seekBar.value); });
+    speedSelect.addEventListener('change', () => { video.playbackRate = parseFloat(speedSelect.value); });
+
+    // 1・2・3 タイムスタンプ記録＆ジャンプ
+    [1, 2, 3].forEach(n => {
+      const btn = document.getElementById(`mark${n}`);
+      btn.addEventListener('click', () => {
+        if (!video.duration) return;
+        if (marks[n] === null) {
+          marks[n] = video.currentTime;
+          btn.textContent = `「${n}」${marks[n].toFixed(2)}s`;
+        } else {
+          video.pause();
+          video.currentTime = marks[n];
+        }
+      });
+    });
+
+    function buildFrameCanvas(maxWidth = null) {
+      const off = document.createElement('canvas');
+      let w = video.videoWidth, h = video.videoHeight;
+      if (maxWidth && w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
+      off.width = w; off.height = h;
+      const octx = off.getContext('2d');
+      octx.drawImage(video, 0, 0, w, h);
+      if (showLines.checked) {
+        octx.lineWidth = Math.max(2, w * 0.004);
+        octx.strokeStyle = '#ff3b30';
+        octx.beginPath(); octx.moveTo(0, h * parseFloat(sliders.headY.value)); octx.lineTo(w, h * parseFloat(sliders.headY.value)); octx.stroke();
+
+        const ax = w * parseFloat(sliders.axisX.value);
+        const rad = (parseFloat(sliders.tiltAngle.value) * Math.PI) / 180;
+        const dx = Math.sin(rad) * h * 0.5, dy = Math.cos(rad) * h * 0.5;
+        octx.strokeStyle = '#0a84ff';
+        octx.beginPath(); octx.moveTo(ax - dx, h * parseFloat(sliders.headY.value) - dy + h * 0.2); octx.lineTo(ax + dx, h * parseFloat(sliders.headY.value) + dy + h * 0.2); octx.stroke();
+
+        octx.strokeStyle = '#ffd60a';
+        octx.beginPath(); octx.moveTo(w * parseFloat(sliders.hipX.value), 0); octx.lineTo(w * parseFloat(sliders.hipX.value), h); octx.stroke();
+
+        const px = w * parseFloat(sliders.handX.value), py = h * parseFloat(sliders.handY.value);
+        octx.strokeStyle = '#30d158';
+        octx.strokeRect(px - w * 0.06, py - h * 0.06, w * 0.12, h * 0.12);
+      }
+      return off;
+    }
+
+    // 基準コマ登録
+    document.getElementById('setRefBtn').addEventListener('click', () => {
+      if (!video.videoWidth) return;
+      const dataUrl = buildFrameCanvas(640).toDataURL('image/jpeg', 0.7);
+      refBase64 = dataUrl.split(',')[1];
+      document.getElementById('refImg').src = dataUrl;
+      document.getElementById('refBox').style.display = 'flex';
+    });
+    document.getElementById('clearRefBtn').addEventListener('click', () => {
+      refBase64 = null;
+      document.getElementById('refBox').style.display = 'none';
+    });
+
+    // AIコーチ呼び出し（超軽量JPEG + マイカルテ + 基準比較）
+    document.getElementById('askAiBtn').addEventListener('click', async () => {
+      const apiKey = localStorage.getItem(KEY_STORAGE);
+      const aiResult = document.getElementById('aiResult');
+      const askAiBtn = document.getElementById('askAiBtn');
+      if (!apiKey) {
+        document.getElementById('apiDetails').open = true;
+        aiResult.style.display = 'block';
+        aiResult.textContent = '先に「🔑 API設定」でGemini APIキーを保存してください。';
+        return;
+      }
+      if (!video.videoWidth) {
+        aiResult.style.display = 'block';
+        aiResult.textContent = '先に動画を選ぶか「📷 ガイド撮影」で録画してください。';
+        return;
+      }
+
+      const club = document.getElementById('clubSelect').value;
+      const phase = document.getElementById('phaseSelect').value;
+      const curBase64 = buildFrameCanvas(640).toDataURL('image/jpeg', 0.7).split(',')[1];
+
+      askAiBtn.disabled = true;
+      askAiBtn.textContent = '⏳ AIコーチが分析中...';
+      aiResult.style.display = 'block';
+      aiResult.textContent = 'マイカルテと照らし合わせてチェック中...';
+
+      try {
+        const prompt = `あなたは私専用のゴルフコーチです。以下のマイカルテを踏まえてアドバイスしてください。
+${chartText.value}
+
+今回の画像：クラブ【${club}】／フェーズ【${phase}】
+（赤線＝頭、青線＝軸、黄線＝お尻の壁、緑枠＝手元の目安）
+${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較して変化も教えてください。' : ''}
+
+以下の3点を簡潔・ポジティブに箇条書きで返してください（200〜300文字程度）：
+1. 良い点
+2. 気になる点（過去のつまずきとの関連もあれば言及）
+3. 次の1球で意識するワンポイント`;
+
+        const parts = [{ text: prompt }];
+        if (refBase64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: refBase64 } });
+        parts.push({ inline_data: { mime_type: 'image/jpeg', data: curBase64 } });
+
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts }] }) }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+        aiResult.textContent = data.candidates?.[0]?.content?.parts?.[0]?.text || '回答を取得できませんでした。';
+      } catch (err) {
+        aiResult.textContent = `エラー：${err.message}`;
+      } finally {
+        askAiBtn.disabled = false;
+        askAiBtn.textContent = '🤖 AIコーチに診てもらう';
+      }
+    });
+
+    document.getElementById('saveFrameBtn').addEventListener('click', () => {
+      if (!video.videoWidth) return;
+      const a = document.createElement('a');
+      a.download = `swing_${video.currentTime.toFixed(2)}s.png`;
+      a.href = buildFrameCanvas().toDataURL('image/png');
+      a.click();
+    });
+
+    // ガイド付きカメラ撮影
+    const camVideo = document.getElementById('camVideo');
+    const camOverlay = document.getElementById('camOverlay');
+    const camCtx = camOverlay.getContext('2d');
+    const camBadge = document.getElementById('camBadge');
+    const recBtn = document.getElementById('recBtn');
+    const stopCamBtn = document.getElementById('stopCamBtn');
+    let camStream = null;
+    let mediaRecorder = null;
+    let chunks = [];
+    let guideMode = 'rear';
+
+    function resizeCamCanvas() {
+      camOverlay.width = camVideo.clientWidth || 1;
+      camOverlay.height = camVideo.clientHeight || 1;
+      drawCamGuide();
+    }
+
+    function drawCamGuide() {
+      const w = camOverlay.width, h = camOverlay.height;
+      camCtx.clearRect(0, 0, w, h);
+      camCtx.setLineDash([6, 4]);
+      camCtx.lineWidth = 2;
+
+      if (guideMode === 'rear') {
+        // 後方ガイド：赤＝頭の高さ、黄＝お尻の壁、緑枠＝手元の目安、白＝飛球線
+        camCtx.strokeStyle = 'rgba(255, 59, 48, 0.8)';
+        camCtx.beginPath(); camCtx.moveTo(0, h * 0.25); camCtx.lineTo(w, h * 0.25); camCtx.stroke();
+        camCtx.strokeStyle = 'rgba(255, 214, 10, 0.8)';
+        camCtx.beginPath(); camCtx.moveTo(w * 0.32, 0); camCtx.lineTo(w * 0.32, h); camCtx.stroke();
+        camCtx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+        camCtx.beginPath(); camCtx.moveTo(w * 0.58, 0); camCtx.lineTo(w * 0.58, h); camCtx.stroke();
+        camCtx.strokeStyle = 'rgba(48, 209, 88, 0.8)';
+        camCtx.strokeRect(w * 0.44, h * 0.52, w * 0.14, h * 0.14);
+      } else {
+        // 正面ガイド：青＝センター軸、赤＝頭、白＝スタンス幅
+        camCtx.strokeStyle = 'rgba(10, 132, 255, 0.8)';
+        camCtx.beginPath(); camCtx.moveTo(w * 0.5, 0); camCtx.lineTo(w * 0.5, h); camCtx.stroke();
+        camCtx.strokeStyle = 'rgba(255, 59, 48, 0.8)';
+        camCtx.beginPath(); camCtx.moveTo(w * 0.2, h * 0.22); camCtx.lineTo(w * 0.8, h * 0.22); camCtx.stroke();
+        camCtx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+        camCtx.strokeRect(w * 0.32, h * 0.22, w * 0.36, h * 0.68);
+      }
+      camCtx.setLineDash([]);
+    }
+
+    document.getElementById('guideRearBtn').addEventListener('click', () => {
+      guideMode = 'rear';
+      document.getElementById('guideRearBtn').classList.add('primary');
+      document.getElementById('guideFrontBtn').classList.remove('primary');
+      drawCamGuide();
+    });
+    document.getElementById('guideFrontBtn').addEventListener('click', () => {
+      guideMode = 'front';
+      document.getElementById('guideFrontBtn').classList.add('primary');
+      document.getElementById('guideRearBtn').classList.remove('primary');
+      drawCamGuide();
+    });
+
+    document.getElementById('startCamBtn').addEventListener('click', async () => {
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        camVideo.srcObject = camStream;
+        camVideo.onloadedmetadata = () => { resizeCamCanvas(); camBadge.textContent = 'ガイド表示中（録画できます）'; };
+        recBtn.disabled = false;
+      } catch (err) {
+        camBadge.textContent = `カメラ起動エラー：${err.message}`;
+      }
+    });
+
+    recBtn.addEventListener('click', () => {
+      if (!camStream) return;
+      chunks = [];
+      mediaRecorder = new MediaRecorder(camStream);
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'video/webm' });
+        video.src = URL.createObjectURL(blob);
+        document.querySelector('[data-tab="analyze"]').click();
+      };
+      mediaRecorder.start();
+      recBtn.disabled = true;
+      stopCamBtn.disabled = false;
+      camBadge.innerHTML = '<span class="rec-dot"></span>録画中...';
+    });
+
+    stopCamBtn.addEventListener('click', () => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+      recBtn.disabled = false;
+      stopCamBtn.disabled = true;
+      camBadge.textContent = '停止しました（解析タブへ移動）';
+    });
+  </script>
+</body>
+</html>
