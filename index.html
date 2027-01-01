@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Golf Swing Analyzer + AI Coach</title>
-  <!-- 2台モニター連携用（オフライン時は単体機能のみ自動動作） -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <!-- 2台モニター連携用（MQTT over WebSocket：オフライン時は単体機能のみ自動動作） -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js" defer></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -360,19 +360,19 @@
         <button id="stopCamBtn" disabled>■ 停止して解析へ</button>
       </div>
 
-      <!-- 2台連携（iPadモニター＆遠隔リモコン） -->
+      <!-- 2台連携（WebSocket / MQTT 方式） -->
       <div class="sync-box">
-        <h3>📺 iPadモニター連携（Safari対応JSON版）</h3>
+        <h3>📺 iPadモニター連携（WebSocket確実版）</h3>
         <div id="syncStatus" class="sync-status">単体モード（2台で繋ぐ場合は合言葉を入れて選択）</div>
         <div class="row">
-          <input type="tel" id="roomCode" value="5821" maxlength="6" placeholder="4桁の合言葉" style="flex:0 0 90px; text-align:center; font-weight:bold;">
-          <button id="hostCamBtn" class="success">📡 カメラ待機</button>
-          <button id="joinMonBtn" class="primary">📺 モニター接続</button>
+          <input type="tel" id="roomCode" value="7391" maxlength="6" placeholder="4桁の合言葉" style="flex:0 0 90px; text-align:center; font-weight:bold;">
+          <button id="hostCamBtn" class="success">📡 カメラ送信</button>
+          <button id="joinMonBtn" class="primary">📺 モニター受信</button>
           <button id="disconnectBtn" style="flex:0 0 auto; padding:8px 10px;" disabled>切断</button>
         </div>
         <div class="hint">
-          【使い方】①Pixelで「📡 カメラ待機」 ②iPadで同じ数字を入れ「📺 モニター接続」<br>
-          ※詰まったときは合言葉を別の4桁に変えて試してください。
+          【使い方】①Pixelで「📡 カメラ送信」 ②iPadで同じ数字を入れ「📺 モニター受信」<br>
+          → Wi-Fiでもセルラーでも即繋がります！iPadから遠隔で「録画開始／停止」すると動画が自動転送されます。
         </div>
       </div>
     </div>
@@ -396,6 +396,7 @@
     const FRAME_STEP = 1 / FPS;
     const KEY_STORAGE = 'golf_gemini_api_key';
     const CHART_STORAGE = 'golf_my_chart';
+    const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
     const DEFAULT_CHART = `【目標】ベスト114から春に100切り。ドライバーのOB・スライスを消すのが最優先。
 【成功パターン】
 ・「1」で右足の内側に体重を乗せて絞るように回ると軸がブレない
@@ -687,7 +688,7 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
     });
 
     // ==========================================
-    // ガイド付きカメラ撮影 ＋ Safari対応JSONモニター連携
+    // ガイド付きカメラ撮影 ＋ WebSocket（MQTT）モニター連携
     // ==========================================
     const camVideo = document.getElementById('camVideo');
     const monImg = document.getElementById('monImg');
@@ -700,27 +701,19 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
     const roomCodeInput = document.getElementById('roomCode');
     const disconnectBtn = document.getElementById('disconnectBtn');
 
-    const PEER_OPTIONS = {
-      config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' }
-        ]
-      }
-    };
-
     let camStream = null;
     let mediaRecorder = null;
     let chunks = [];
     let guideMode = 'rear';
     let facingMode = 'environment';
 
-    let peer = null;
-    let dataConn = null;
+    let mqttClient = null;
     let syncRole = 'solo'; // 'solo' | 'camera' | 'monitor'
+    let topicPrefix = '';
     let frameTimer = null;
     let rxVideoChunks = [];
     let rxVideoMime = 'video/mp4';
+    let rxVideoTotal = 0;
     const txCanvas = document.createElement('canvas');
     const txCtx = txCanvas.getContext('2d');
 
@@ -799,45 +792,48 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
     function startFrameStream() {
       stopFrameStream();
       frameTimer = setInterval(() => {
-        if (syncRole !== 'camera' || !dataConn || !dataConn.open || !camVideo.videoWidth) return;
-        if (dataConn.dataChannel && dataConn.dataChannel.bufferedAmount > 150000) return;
-        const maxW = 420;
+        if (syncRole !== 'camera' || !mqttClient || !mqttClient.connected || !camVideo.videoWidth) return;
+        const maxW = 360;
         const scale = Math.min(1, maxW / camVideo.videoWidth);
         txCanvas.width = Math.round(camVideo.videoWidth * scale);
         txCanvas.height = Math.round(camVideo.videoHeight * scale);
         txCtx.drawImage(camVideo, 0, 0, txCanvas.width, txCanvas.height);
-        dataConn.send({ type: 'frame', data: txCanvas.toDataURL('image/jpeg', 0.45) });
-      }, 180);
+        mqttClient.publish(`${topicPrefix}/frame`, txCanvas.toDataURL('image/jpeg', 0.45));
+      }, 250);
     }
 
     function stopFrameStream() {
       if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
     }
 
-    function sendBlobAsJsonChunks(blob) {
+    function sendBlobViaMqtt(blob) {
       const reader = new FileReader();
       reader.onload = () => {
         const base64 = reader.result.split(',')[1];
-        const chunkSize = 32000;
+        const chunkSize = 24000;
         const total = Math.ceil(base64.length / chunkSize);
-        dataConn.send({ type: 'videoStart', mime: blob.type || 'video/mp4', total });
+        mqttClient.publish(`${topicPrefix}/video`, JSON.stringify({
+          type: 'videoStart',
+          mime: blob.type || 'video/mp4',
+          total
+        }));
         let idx = 0;
         const sendNext = () => {
-          if (!dataConn || !dataConn.open) return;
+          if (!mqttClient || !mqttClient.connected) return;
           if (idx >= total) {
-            dataConn.send({ type: 'videoEnd' });
-            camBadge.textContent = '✅ 転送完了（待機中）';
+            mqttClient.publish(`${topicPrefix}/video`, JSON.stringify({ type: 'videoEnd' }));
+            camBadge.textContent = '✅ 転送完了（送信中）';
             startFrameStream();
             return;
           }
-          if (dataConn.dataChannel && dataConn.dataChannel.bufferedAmount > 250000) {
-            setTimeout(sendNext, 50);
-            return;
-          }
           const slice = base64.slice(idx * chunkSize, (idx + 1) * chunkSize);
-          dataConn.send({ type: 'videoChunk', idx, data: slice });
+          mqttClient.publish(`${topicPrefix}/video`, JSON.stringify({
+            type: 'videoChunk',
+            idx,
+            data: slice
+          }));
           idx++;
-          setTimeout(sendNext, 10);
+          setTimeout(sendNext, 40);
         };
         sendNext();
       };
@@ -854,15 +850,16 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
         mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
         mediaRecorder.onstop = () => {
           const blob = new Blob(chunks, { type: mediaRecorder.mimeType || mimeType || 'video/mp4' });
-          if (sendToMonitor && dataConn && dataConn.open) {
+          if (sendToMonitor && mqttClient && mqttClient.connected) {
             stopFrameStream();
             camBadge.textContent = '📤 iPadへ動画を転送中...';
-            sendBlobAsJsonChunks(blob);
+            sendBlobViaMqtt(blob);
           } else {
             video.src = URL.createObjectURL(blob);
             document.querySelector('[data-tab="analyze"]').click();
           }
         };
+        if (sendToMonitor) stopFrameStream();
         mediaRecorder.start();
         recBtn.disabled = true;
         stopCamBtn.disabled = false;
@@ -882,8 +879,8 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
 
     recBtn.addEventListener('click', () => {
       if (syncRole === 'monitor') {
-        if (dataConn && dataConn.open) {
-          dataConn.send({ cmd: 'startRec' });
+        if (mqttClient && mqttClient.connected) {
+          mqttClient.publish(`${topicPrefix}/cmd`, JSON.stringify({ cmd: 'startRec' }));
           recBtn.disabled = true;
           stopCamBtn.disabled = false;
           camBadge.innerHTML = '<span class="rec-dot"></span>Pixelで録画中...';
@@ -895,8 +892,8 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
 
     stopCamBtn.addEventListener('click', () => {
       if (syncRole === 'monitor') {
-        if (dataConn && dataConn.open) {
-          dataConn.send({ cmd: 'stopRec' });
+        if (mqttClient && mqttClient.connected) {
+          mqttClient.publish(`${topicPrefix}/cmd`, JSON.stringify({ cmd: 'stopRec' }));
           stopCamBtn.disabled = true;
           camBadge.textContent = '⏳ Pixelから動画を受信中...';
         }
@@ -905,10 +902,9 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       }
     });
 
-    function cleanupPeer() {
+    function cleanupSync() {
       stopFrameStream();
-      if (dataConn) { dataConn.close(); dataConn = null; }
-      if (peer) { peer.destroy(); peer = null; }
+      if (mqttClient) { mqttClient.end(true); mqttClient = null; }
       syncRole = 'solo';
       monImg.style.display = 'none';
       camVideo.style.display = 'block';
@@ -916,11 +912,11 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       syncStatus.textContent = '切断しました（単体モード）';
     }
 
-    disconnectBtn.addEventListener('click', cleanupPeer);
+    disconnectBtn.addEventListener('click', cleanupSync);
 
-    // 📡 カメラ側（Pixel）として待機
+    // 📡 カメラ側（Pixel）として送信開始
     document.getElementById('hostCamBtn').addEventListener('click', async () => {
-      if (typeof Peer === 'undefined') {
+      if (typeof mqtt === 'undefined') {
         syncStatus.textContent = '⚠️ オフラインのため2台連携は使えません（単体撮影はOK）';
         return;
       }
@@ -929,96 +925,108 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       if (!camStream) await startLocalCamera();
       if (!camStream) return;
 
-      cleanupPeer();
+      cleanupSync();
       syncRole = 'camera';
-      syncStatus.textContent = `📡 合言葉「${code}」で待機準備中...`;
+      topicPrefix = `golf-ai-to423/${code}`;
+      syncStatus.textContent = '📡 サーバーに接続中...';
 
-      peer = new Peer(`golf-ai-json-${code}`, PEER_OPTIONS);
-      peer.on('open', () => {
+      mqttClient = mqtt.connect(MQTT_BROKER, {
+        clientId: `golf_cam_${Math.random().toString(16).slice(2, 8)}`,
+        clean: true,
+        connectTimeout: 8000
+      });
+
+      mqttClient.on('connect', () => {
         disconnectBtn.disabled = false;
-        syncStatus.textContent = `✅ 待機中！iPadで「${code}」を入れて「モニター接続」を押してください`;
+        mqttClient.subscribe(`${topicPrefix}/cmd`);
+        syncStatus.textContent = `✅ 送信中！iPadで「${code}」を入れて「📺 モニター受信」を押してください`;
+        startFrameStream();
       });
-      peer.on('connection', conn => {
-        dataConn = conn;
-        conn.on('open', () => {
-          syncStatus.textContent = '🔗 iPadモニターと接続しました！映像を送信中...';
-          startFrameStream();
-        });
-        conn.on('data', msg => {
-          if (msg?.cmd === 'startRec') startLocalRecording(true);
-          if (msg?.cmd === 'stopRec') stopLocalRecording();
-        });
-        conn.on('close', () => {
-          stopFrameStream();
-          syncStatus.textContent = `待機中（合言葉：${code}）`;
-        });
+
+      mqttClient.on('message', (topic, payload) => {
+        if (topic === `${topicPrefix}/cmd`) {
+          try {
+            const msg = JSON.parse(payload.toString());
+            if (msg.cmd === 'startRec') startLocalRecording(true);
+            if (msg.cmd === 'stopRec') stopLocalRecording();
+          } catch {}
+        }
       });
-      peer.on('error', err => {
-        syncStatus.textContent = `連携エラー：${err.type}（合言葉を変えて試してください）`;
+
+      mqttClient.on('error', err => {
+        syncStatus.textContent = `通信エラー：${err.message}`;
       });
     });
 
-    // 📺 モニター側（iPad）として接続
+    // 📺 モニター側（iPad）として受信開始
     document.getElementById('joinMonBtn').addEventListener('click', () => {
-      if (typeof Peer === 'undefined') {
+      if (typeof mqtt === 'undefined') {
         syncStatus.textContent = '⚠️ オフラインのため2台連携は使えません';
         return;
       }
       const code = roomCodeInput.value.trim();
       if (!code) { syncStatus.textContent = '合言葉（数字）を入力してください'; return; }
 
-      cleanupPeer();
+      cleanupSync();
       syncRole = 'monitor';
+      topicPrefix = `golf-ai-to423/${code}`;
       camVideo.style.display = 'none';
       monImg.style.display = 'block';
-      syncStatus.textContent = `🔍 合言葉「${code}」のカメラに接続中...`;
+      monImg.dataset.sized = '';
+      syncStatus.textContent = `🔍 サーバーに接続中（合言葉：${code}）...`;
 
-      peer = new Peer(PEER_OPTIONS);
-      peer.on('open', () => {
-        disconnectBtn.disabled = false;
-        dataConn = peer.connect(`golf-ai-json-${code}`, { serialization: 'json' });
-        dataConn.on('open', () => {
-          syncStatus.textContent = '✅ 接続完了！映像を受信中...';
-          recBtn.disabled = false;
-        });
-        dataConn.on('data', msg => {
-          if (msg?.type === 'frame') {
-            monImg.src = msg.data;
-            if (!monImg.dataset.sized) {
-              monImg.onload = () => { resizeCamCanvas(); monImg.dataset.sized = '1'; };
-            }
-            if (stopCamBtn.disabled) camBadge.textContent = '📺 モニター受信中（遠隔録画OK）';
-          } else if (msg?.type === 'videoStart') {
-            rxVideoChunks = [];
-            rxVideoMime = msg.mime || 'video/mp4';
-            camBadge.textContent = `⏳ 動画受信中 (0/${msg.total})...`;
-          } else if (msg?.type === 'videoChunk') {
-            rxVideoChunks[msg.idx] = msg.data;
-            camBadge.textContent = `⏳ 動画受信中 (${msg.idx + 1}塊目)...`;
-          } else if (msg?.type === 'videoEnd') {
-            const b64 = rxVideoChunks.join('');
-            const bin = atob(b64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            const blob = new Blob([bytes], { type: rxVideoMime });
-            video.src = URL.createObjectURL(blob);
-            recBtn.disabled = false;
-            stopCamBtn.disabled = true;
-            camBadge.textContent = '✅ 動画を受信しました';
-            document.querySelector('[data-tab="analyze"]').click();
-          }
-        });
-        dataConn.on('error', err => {
-          syncStatus.textContent = `データ通信エラー：${err}`;
-        });
-        dataConn.on('close', () => {
-          syncStatus.textContent = 'カメラ側との接続が切れました';
-          recBtn.disabled = true;
-          stopCamBtn.disabled = true;
-        });
+      mqttClient = mqtt.connect(MQTT_BROKER, {
+        clientId: `golf_mon_${Math.random().toString(16).slice(2, 8)}`,
+        clean: true,
+        connectTimeout: 8000
       });
-      peer.on('error', err => {
-        syncStatus.textContent = `接続エラー：${err.type}（カメラ側が待機中か確認してください）`;
+
+      mqttClient.on('connect', () => {
+        disconnectBtn.disabled = false;
+        mqttClient.subscribe([`${topicPrefix}/frame`, `${topicPrefix}/video`]);
+        recBtn.disabled = false;
+        syncStatus.textContent = '✅ 接続完了！Pixelからの映像を待機中...';
+      });
+
+      mqttClient.on('message', (topic, payload) => {
+        if (topic === `${topicPrefix}/frame`) {
+          monImg.src = payload.toString();
+          if (!monImg.dataset.sized) {
+            monImg.onload = () => { resizeCamCanvas(); monImg.dataset.sized = '1'; };
+          }
+          if (stopCamBtn.disabled) {
+            camBadge.textContent = '📺 モニター受信中（遠隔録画OK）';
+            syncStatus.textContent = '✅ リアルタイム表示中！iPadから録画開始・停止できます';
+          }
+        } else if (topic === `${topicPrefix}/video`) {
+          try {
+            const msg = JSON.parse(payload.toString());
+            if (msg.type === 'videoStart') {
+              rxVideoChunks = [];
+              rxVideoMime = msg.mime || 'video/mp4';
+              rxVideoTotal = msg.total || 1;
+              camBadge.textContent = `⏳ 動画受信中 (0/${rxVideoTotal})...`;
+            } else if (msg.type === 'videoChunk') {
+              rxVideoChunks[msg.idx] = msg.data;
+              camBadge.textContent = `⏳ 動画受信中 (${msg.idx + 1}/${rxVideoTotal})...`;
+            } else if (msg.type === 'videoEnd') {
+              const b64 = rxVideoChunks.join('');
+              const bin = atob(b64);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              const blob = new Blob([bytes], { type: rxVideoMime });
+              video.src = URL.createObjectURL(blob);
+              recBtn.disabled = false;
+              stopCamBtn.disabled = true;
+              camBadge.textContent = '✅ 動画を受信しました';
+              document.querySelector('[data-tab="analyze"]').click();
+            }
+          } catch {}
+        }
+      });
+
+      mqttClient.on('error', err => {
+        syncStatus.textContent = `通信エラー：${err.message}`;
       });
     });
   </script>
