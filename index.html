@@ -892,18 +892,27 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
         });
       });
       peer.on('call', call => {
-        call.answer();
-        call.on('stream', remoteStream => {
-          activeStream = remoteStream;
-          camVideo.srcObject = remoteStream;
-          camVideo.onloadedmetadata = () => {
-            resizeCamCanvas();
-            camBadge.textContent = '📺 モニター受信中（遠隔録画OK）';
-          };
-          recBtn.disabled = false;
-          syncStatus.textContent = '✅ リアルタイム表示中！iPadから録画開始・停止できます';
-        });
-      });
+     call.answer();
+     call.on('stream', remoteStream => {
+       activeStream = remoteStream;
+       camVideo.muted = true;
+       camVideo.playsInline = true;
+       camVideo.srcObject = remoteStream;
+       const tryPlay = () => {
+         camVideo.play().then(() => {
+           resizeCamCanvas();
+           camBadge.textContent = '📺 モニター受信中（遠隔録画OK）';
+         }).catch(() => {
+           camBadge.textContent = '▶ 画面をタップして映像を再生';
+         });
+       };
+       camVideo.onloadedmetadata = tryPlay;
+       camVideo.onclick = tryPlay;
+       tryPlay();
+       recBtn.disabled = false;
+       syncStatus.textContent = '✅ リアルタイム表示中！iPadから録画開始・停止できます';
+     });
+   });
       peer.on('error', err => {
         syncStatus.textContent = `接続エラー：${err.type}（カメラ側が待機中か確認してください）`;
       });
