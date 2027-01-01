@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Golf Swing Analyzer + AI Coach</title>
+  <!-- 2台モニター連携用（オフライン時は単体機能のみ自動動作） -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -112,6 +114,7 @@
     }
     button:active { background: #475569; }
     button.primary { background: #3b82f6; border-color: #2563eb; }
+    button.success { background: #16a34a; border-color: #15803d; }
     button.danger { background: #ef4444; border-color: #dc2626; }
     button.ai-btn {
       width: 100%;
@@ -120,8 +123,8 @@
       padding: 10px;
       font-size: 13px;
     }
-    button:disabled { background: #475569; border-color: #334155; cursor: not-allowed; opacity: 0.7; }
-    select, input[type="password"], input[type="text"], textarea {
+    button:disabled { background: #475569; border-color: #334155; cursor: not-allowed; opacity: 0.6; }
+    select, input[type="password"], input[type="text"], input[type="tel"], textarea {
       background: #0f172a;
       color: #f8fafc;
       border: 1px solid #475569;
@@ -148,10 +151,17 @@
       margin-bottom: 2px;
     }
     .slider-item input[type="range"] { width: 100%; }
-    .ai-box {
+    .ai-box, .sync-box {
       margin-top: 10px;
       padding-top: 10px;
       border-top: 1px solid #334155;
+    }
+    .sync-box h3 { font-size: 12px; margin-bottom: 6px; color: #e2e8f0; }
+    .sync-status {
+      font-size: 11px;
+      color: #38bdf8;
+      margin-bottom: 6px;
+      min-height: 16px;
     }
     .ai-result {
       background: #0f172a;
@@ -186,7 +196,7 @@
     .guide-badge {
       position: absolute;
       top: 8px; left: 8px;
-      background: rgba(15, 23, 42, 0.75);
+      background: rgba(15, 23, 42, 0.78);
       padding: 4px 8px;
       border-radius: 4px;
       font-size: 11px;
@@ -332,11 +342,14 @@
     <div class="viewer-box">
       <video id="camVideo" autoplay playsinline muted></video>
       <canvas id="camOverlay" class="overlay-canvas"></canvas>
-      <div id="camBadge" class="guide-badge">ガイド待機中</div>
+      <div id="camBadge" class="guide-badge">カメラ待機中</div>
     </div>
     <div class="controls-panel" style="margin-top:8px;">
       <div class="row">
         <button id="startCamBtn" class="primary">📷 カメラ起動</button>
+        <button id="flipCamBtn">🔄 内／外切替</button>
+      </div>
+      <div class="row">
         <button id="guideRearBtn" class="primary">後方ガイド</button>
         <button id="guideFrontBtn">正面ガイド</button>
       </div>
@@ -344,9 +357,21 @@
         <button id="recBtn" class="danger" disabled>● 録画開始</button>
         <button id="stopCamBtn" disabled>■ 停止して解析へ</button>
       </div>
-      <div class="hint">
-        ・赤い横線＝頭の高さ / 黄色い縦線＝お尻の壁 / 緑の枠＝手元・構えの目安<br>
-        ・「停止して解析へ」を押すと、撮った動画がそのまま解析タブに読み込まれます。
+
+      <!-- 2台連携（iPadモニター＆遠隔リモコン） -->
+      <div class="sync-box">
+        <h3>📺 iPadモニター連携（2台接続）</h3>
+        <div id="syncStatus" class="sync-status">単体モード（2台で繋ぐ場合は合言葉を入れて選択）</div>
+        <div class="row">
+          <input type="tel" id="roomCode" value="1234" maxlength="6" placeholder="4桁の合言葉" style="flex:0 0 90px; text-align:center; font-weight:bold;">
+          <button id="hostCamBtn" class="success">📡 カメラ待機</button>
+          <button id="joinMonBtn" class="primary">📺 モニター接続</button>
+          <button id="disconnectBtn" style="flex:0 0 auto; padding:8px 10px;" disabled>切断</button>
+        </div>
+        <div class="hint">
+          【使い方】①Pixelで「カメラ起動」→「📡 カメラ待機」 ②iPadで同じ数字を入れ「📺 モニター接続」<br>
+          → iPadにガイド付き映像がリアルタイム表示され、iPadから遠隔で「録画開始／停止」してそのまま解析できます！
+        </div>
       </div>
     </div>
   </div>
@@ -386,8 +411,8 @@
         document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
         btn.classList.add('active');
         document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-        if (btn.dataset.tab === 'camera') resizeCamCanvas();
-        if (btn.dataset.tab === 'analyze') resizeCanvas();
+        if (btn.dataset.tab === 'camera') setTimeout(resizeCamCanvas, 50);
+        if (btn.dataset.tab === 'analyze') setTimeout(resizeCanvas, 50);
       });
     });
 
@@ -539,7 +564,6 @@
     seekBar.addEventListener('input', () => { video.pause(); video.currentTime = parseFloat(seekBar.value); });
     speedSelect.addEventListener('change', () => { video.playbackRate = parseFloat(speedSelect.value); });
 
-    // 1・2・3 タイムスタンプ記録＆ジャンプ
     [1, 2, 3].forEach(n => {
       const btn = document.getElementById(`mark${n}`);
       btn.addEventListener('click', () => {
@@ -582,7 +606,6 @@
       return off;
     }
 
-    // 基準コマ登録
     document.getElementById('setRefBtn').addEventListener('click', () => {
       if (!video.videoWidth) return;
       const dataUrl = buildFrameCanvas(640).toDataURL('image/jpeg', 0.7);
@@ -595,7 +618,7 @@
       document.getElementById('refBox').style.display = 'none';
     });
 
-    // AIコーチ呼び出し（超軽量JPEG + マイカルテ + 基準比較）
+    // AIコーチ呼び出し
     document.getElementById('askAiBtn').addEventListener('click', async () => {
       const apiKey = localStorage.getItem(KEY_STORAGE);
       const aiResult = document.getElementById('aiResult');
@@ -661,17 +684,29 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       a.click();
     });
 
-    // ガイド付きカメラ撮影
+    // ==========================================
+    // ガイド付きカメラ撮影 ＋ 内／外切替 ＋ iPadモニター連携
+    // ==========================================
     const camVideo = document.getElementById('camVideo');
     const camOverlay = document.getElementById('camOverlay');
     const camCtx = camOverlay.getContext('2d');
     const camBadge = document.getElementById('camBadge');
     const recBtn = document.getElementById('recBtn');
     const stopCamBtn = document.getElementById('stopCamBtn');
+    const syncStatus = document.getElementById('syncStatus');
+    const roomCodeInput = document.getElementById('roomCode');
+    const disconnectBtn = document.getElementById('disconnectBtn');
+
     let camStream = null;
+    let activeStream = null; // 録画対象（単体時はcamStream、モニター時はremoteStream）
     let mediaRecorder = null;
     let chunks = [];
     let guideMode = 'rear';
+    let facingMode = 'environment';
+
+    let peer = null;
+    let dataConn = null;
+    let syncRole = 'solo'; // 'solo' | 'camera' | 'monitor'
 
     function resizeCamCanvas() {
       camOverlay.width = camVideo.clientWidth || 1;
@@ -686,18 +721,18 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       camCtx.lineWidth = 2;
 
       if (guideMode === 'rear') {
-        camCtx.strokeStyle = 'rgba(255, 59, 48, 0.8)';
+        camCtx.strokeStyle = 'rgba(255, 59, 48, 0.85)';
         camCtx.beginPath(); camCtx.moveTo(0, h * 0.25); camCtx.lineTo(w, h * 0.25); camCtx.stroke();
-        camCtx.strokeStyle = 'rgba(255, 214, 10, 0.8)';
+        camCtx.strokeStyle = 'rgba(255, 214, 10, 0.85)';
         camCtx.beginPath(); camCtx.moveTo(w * 0.32, 0); camCtx.lineTo(w * 0.32, h); camCtx.stroke();
         camCtx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
         camCtx.beginPath(); camCtx.moveTo(w * 0.58, 0); camCtx.lineTo(w * 0.58, h); camCtx.stroke();
-        camCtx.strokeStyle = 'rgba(48, 209, 88, 0.8)';
+        camCtx.strokeStyle = 'rgba(48, 209, 88, 0.85)';
         camCtx.strokeRect(w * 0.44, h * 0.52, w * 0.14, h * 0.14);
       } else {
-        camCtx.strokeStyle = 'rgba(10, 132, 255, 0.8)';
+        camCtx.strokeStyle = 'rgba(10, 132, 255, 0.85)';
         camCtx.beginPath(); camCtx.moveTo(w * 0.5, 0); camCtx.lineTo(w * 0.5, h); camCtx.stroke();
-        camCtx.strokeStyle = 'rgba(255, 59, 48, 0.8)';
+        camCtx.strokeStyle = 'rgba(255, 59, 48, 0.85)';
         camCtx.beginPath(); camCtx.moveTo(w * 0.2, h * 0.22); camCtx.lineTo(w * 0.8, h * 0.22); camCtx.stroke();
         camCtx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
         camCtx.strokeRect(w * 0.32, h * 0.22, w * 0.36, h * 0.68);
@@ -718,38 +753,160 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       drawCamGuide();
     });
 
-    document.getElementById('startCamBtn').addEventListener('click', async () => {
+    async function startLocalCamera() {
       try {
-        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (camStream) camStream.getTracks().forEach(t => t.stop());
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        activeStream = camStream;
         camVideo.srcObject = camStream;
-        camVideo.onloadedmetadata = () => { resizeCamCanvas(); camBadge.textContent = 'ガイド表示中（録画できます）'; };
+        camVideo.onloadedmetadata = () => {
+          resizeCamCanvas();
+          camBadge.textContent = facingMode === 'environment' ? '外カメラ起動中' : '内カメラ起動中';
+        };
         recBtn.disabled = false;
+        // カメラ待機中でモニター接続済みなら映像を送り直す
+        if (syncRole === 'camera' && peer && dataConn && dataConn.open) {
+          peer.call(dataConn.peer, camStream);
+        }
       } catch (err) {
-        camBadge.textContent = `カメラ起動エラー：${err.message}`;
+        camBadge.textContent = `カメラエラー：${err.message}`;
       }
+    }
+
+    document.getElementById('startCamBtn').addEventListener('click', startLocalCamera);
+    document.getElementById('flipCamBtn').addEventListener('click', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      if (syncRole !== 'monitor') startLocalCamera();
     });
 
-    recBtn.addEventListener('click', () => {
-      if (!camStream) return;
-      chunks = [];
-      mediaRecorder = new MediaRecorder(camStream);
-      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-      mediaRecorder.onstop = () => {
-        const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'video/webm' });
-        video.src = URL.createObjectURL(blob);
-        document.querySelector('[data-tab="analyze"]').click();
-      };
-      mediaRecorder.start();
-      recBtn.disabled = true;
-      stopCamBtn.disabled = false;
-      camBadge.innerHTML = '<span class="rec-dot"></span>録画中...';
-    });
+    function startRecording(isRemoteTrigger = false) {
+      if (!activeStream) return;
+      if (syncRole === 'monitor' && dataConn && dataConn.open && !isRemoteTrigger) {
+        dataConn.send({ cmd: 'startRec' });
+      }
+      try {
+        chunks = [];
+        mediaRecorder = new MediaRecorder(activeStream);
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'video/webm' });
+          video.src = URL.createObjectURL(blob);
+          document.querySelector('[data-tab="analyze"]').click();
+        };
+        mediaRecorder.start();
+        recBtn.disabled = true;
+        stopCamBtn.disabled = false;
+        camBadge.innerHTML = '<span class="rec-dot"></span>録画中...';
+      } catch (err) {
+        camBadge.textContent = `録画エラー：${err.message}`;
+      }
+    }
 
-    stopCamBtn.addEventListener('click', () => {
-      if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+    function stopRecording(isRemoteTrigger = false) {
+      if (syncRole === 'monitor' && dataConn && dataConn.open && !isRemoteTrigger) {
+        dataConn.send({ cmd: 'stopRec' });
+      }
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+      }
       recBtn.disabled = false;
       stopCamBtn.disabled = true;
       camBadge.textContent = '停止しました（解析タブへ移動）';
+    }
+
+    recBtn.addEventListener('click', () => startRecording(false));
+    stopCamBtn.addEventListener('click', () => stopRecording(false));
+
+    function cleanupPeer() {
+      if (dataConn) { dataConn.close(); dataConn = null; }
+      if (peer) { peer.destroy(); peer = null; }
+      syncRole = 'solo';
+      disconnectBtn.disabled = true;
+      syncStatus.textContent = '切断しました（単体モード）';
+    }
+
+    disconnectBtn.addEventListener('click', cleanupPeer);
+
+    // 📡 カメラ側（Pixel）として待機
+    document.getElementById('hostCamBtn').addEventListener('click', async () => {
+      if (typeof Peer === 'undefined') {
+        syncStatus.textContent = '⚠️ オフラインのため2台連携は使えません（単体撮影はOK）';
+        return;
+      }
+      const code = roomCodeInput.value.trim();
+      if (!code) { syncStatus.textContent = '合言葉（数字）を入力してください'; return; }
+      if (!camStream) await startLocalCamera();
+      if (!camStream) return;
+
+      cleanupPeer();
+      syncRole = 'camera';
+      syncStatus.textContent = `📡 合言葉「${code}」でモニター接続を待機中...`;
+
+      peer = new Peer(`golf-ai-cam-${code}`);
+      peer.on('open', () => {
+        disconnectBtn.disabled = false;
+        syncStatus.textContent = `✅ 待機中！iPadで「${code}」を入れて「モニター接続」を押してください`;
+      });
+      peer.on('connection', conn => {
+        dataConn = conn;
+        syncStatus.textContent = '🔗 iPadモニターと接続しました！映像を送信中...';
+        peer.call(conn.peer, camStream);
+        conn.on('data', msg => {
+          if (msg?.cmd === 'startRec') startRecording(true);
+          if (msg?.cmd === 'stopRec') stopRecording(true);
+        });
+        conn.on('close', () => {
+          syncStatus.textContent = `待機中（合言葉：${code}）`;
+        });
+      });
+      peer.on('error', err => {
+        syncStatus.textContent = `連携エラー：${err.type}（合言葉を変えて試してください）`;
+      });
+    });
+
+    // 📺 モニター側（iPad）として接続
+    document.getElementById('joinMonBtn').addEventListener('click', () => {
+      if (typeof Peer === 'undefined') {
+        syncStatus.textContent = '⚠️ オフラインのため2台連携は使えません';
+        return;
+      }
+      const code = roomCodeInput.value.trim();
+      if (!code) { syncStatus.textContent = '合言葉（数字）を入力してください'; return; }
+
+      cleanupPeer();
+      syncRole = 'monitor';
+      syncStatus.textContent = `🔍 合言葉「${code}」のカメラに接続中...`;
+
+      peer = new Peer();
+      peer.on('open', () => {
+        disconnectBtn.disabled = false;
+        dataConn = peer.connect(`golf-ai-cam-${code}`);
+        dataConn.on('open', () => {
+          syncStatus.textContent = '🔗 接続完了！映像を受信しています...';
+        });
+        dataConn.on('close', () => {
+          syncStatus.textContent = 'カメラ側との接続が切れました';
+        });
+      });
+      peer.on('call', call => {
+        call.answer();
+        call.on('stream', remoteStream => {
+          activeStream = remoteStream;
+          camVideo.srcObject = remoteStream;
+          camVideo.onloadedmetadata = () => {
+            resizeCamCanvas();
+            camBadge.textContent = '📺 モニター受信中（遠隔録画OK）';
+          };
+          recBtn.disabled = false;
+          syncStatus.textContent = '✅ リアルタイム表示中！iPadから録画開始・停止できます';
+        });
+      });
+      peer.on('error', err => {
+        syncStatus.textContent = `接続エラー：${err.type}（カメラ側が待機中か確認してください）`;
+      });
     });
   </script>
 </body>
