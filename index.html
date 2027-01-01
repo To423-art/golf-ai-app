@@ -362,17 +362,17 @@
 
       <!-- 2台連携（iPadモニター＆遠隔リモコン） -->
       <div class="sync-box">
-        <h3>📺 iPadモニター連携（2台接続）</h3>
+        <h3>📺 iPadモニター連携（Safari対応JSON版）</h3>
         <div id="syncStatus" class="sync-status">単体モード（2台で繋ぐ場合は合言葉を入れて選択）</div>
         <div class="row">
-          <input type="tel" id="roomCode" value="1234" maxlength="6" placeholder="4桁の合言葉" style="flex:0 0 90px; text-align:center; font-weight:bold;">
+          <input type="tel" id="roomCode" value="5821" maxlength="6" placeholder="4桁の合言葉" style="flex:0 0 90px; text-align:center; font-weight:bold;">
           <button id="hostCamBtn" class="success">📡 カメラ待機</button>
           <button id="joinMonBtn" class="primary">📺 モニター接続</button>
           <button id="disconnectBtn" style="flex:0 0 auto; padding:8px 10px;" disabled>切断</button>
         </div>
         <div class="hint">
           【使い方】①Pixelで「📡 カメラ待機」 ②iPadで同じ数字を入れ「📺 モニター接続」<br>
-          → iPadにガイド付き映像が表示され、遠隔で「録画開始／停止」すると録画動画がiPadへ自動転送されます！
+          ※詰まったときは合言葉を別の4桁に変えて試してください。
         </div>
       </div>
     </div>
@@ -687,7 +687,7 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
     });
 
     // ==========================================
-    // ガイド付きカメラ撮影 ＋ iPadモニター連携（画像フレーム送信方式）
+    // ガイド付きカメラ撮影 ＋ Safari対応JSONモニター連携
     // ==========================================
     const camVideo = document.getElementById('camVideo');
     const monImg = document.getElementById('monImg');
@@ -700,6 +700,15 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
     const roomCodeInput = document.getElementById('roomCode');
     const disconnectBtn = document.getElementById('disconnectBtn');
 
+    const PEER_OPTIONS = {
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' }
+        ]
+      }
+    };
+
     let camStream = null;
     let mediaRecorder = null;
     let chunks = [];
@@ -710,6 +719,8 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
     let dataConn = null;
     let syncRole = 'solo'; // 'solo' | 'camera' | 'monitor'
     let frameTimer = null;
+    let rxVideoChunks = [];
+    let rxVideoMime = 'video/mp4';
     const txCanvas = document.createElement('canvas');
     const txCtx = txCanvas.getContext('2d');
 
@@ -789,18 +800,48 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       stopFrameStream();
       frameTimer = setInterval(() => {
         if (syncRole !== 'camera' || !dataConn || !dataConn.open || !camVideo.videoWidth) return;
-        if (dataConn.dataChannel && dataConn.dataChannel.bufferedAmount > 250000) return;
-        const maxW = 480;
+        if (dataConn.dataChannel && dataConn.dataChannel.bufferedAmount > 150000) return;
+        const maxW = 420;
         const scale = Math.min(1, maxW / camVideo.videoWidth);
         txCanvas.width = Math.round(camVideo.videoWidth * scale);
         txCanvas.height = Math.round(camVideo.videoHeight * scale);
         txCtx.drawImage(camVideo, 0, 0, txCanvas.width, txCanvas.height);
-        dataConn.send({ type: 'frame', data: txCanvas.toDataURL('image/jpeg', 0.5) });
-      }, 150);
+        dataConn.send({ type: 'frame', data: txCanvas.toDataURL('image/jpeg', 0.45) });
+      }, 180);
     }
 
     function stopFrameStream() {
       if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
+    }
+
+    function sendBlobAsJsonChunks(blob) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = reader.result.split(',')[1];
+        const chunkSize = 32000;
+        const total = Math.ceil(base64.length / chunkSize);
+        dataConn.send({ type: 'videoStart', mime: blob.type || 'video/mp4', total });
+        let idx = 0;
+        const sendNext = () => {
+          if (!dataConn || !dataConn.open) return;
+          if (idx >= total) {
+            dataConn.send({ type: 'videoEnd' });
+            camBadge.textContent = '✅ 転送完了（待機中）';
+            startFrameStream();
+            return;
+          }
+          if (dataConn.dataChannel && dataConn.dataChannel.bufferedAmount > 250000) {
+            setTimeout(sendNext, 50);
+            return;
+          }
+          const slice = base64.slice(idx * chunkSize, (idx + 1) * chunkSize);
+          dataConn.send({ type: 'videoChunk', idx, data: slice });
+          idx++;
+          setTimeout(sendNext, 10);
+        };
+        sendNext();
+      };
+      reader.readAsDataURL(blob);
     }
 
     function startLocalRecording(sendToMonitor = false) {
@@ -811,13 +852,12 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
         const mimeType = candidates.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
         mediaRecorder = mimeType ? new MediaRecorder(camStream, { mimeType }) : new MediaRecorder(camStream);
         mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-        mediaRecorder.onstop = async () => {
+        mediaRecorder.onstop = () => {
           const blob = new Blob(chunks, { type: mediaRecorder.mimeType || mimeType || 'video/mp4' });
           if (sendToMonitor && dataConn && dataConn.open) {
+            stopFrameStream();
             camBadge.textContent = '📤 iPadへ動画を転送中...';
-            const buf = await blob.arrayBuffer();
-            dataConn.send({ type: 'video', mime: blob.type, data: buf });
-            camBadge.textContent = '✅ 転送完了（待機中）';
+            sendBlobAsJsonChunks(blob);
           } else {
             video.src = URL.createObjectURL(blob);
             document.querySelector('[data-tab="analyze"]').click();
@@ -827,9 +867,6 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
         recBtn.disabled = true;
         stopCamBtn.disabled = false;
         camBadge.innerHTML = '<span class="rec-dot"></span>録画中...';
-        if (sendToMonitor && dataConn && dataConn.open) {
-          dataConn.send({ type: 'recState', recording: true });
-        }
       } catch (err) {
         camBadge.textContent = `録画エラー：${err.message}`;
       }
@@ -894,9 +931,9 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
 
       cleanupPeer();
       syncRole = 'camera';
-      syncStatus.textContent = `📡 合言葉「${code}」でモニター接続を待機中...`;
+      syncStatus.textContent = `📡 合言葉「${code}」で待機準備中...`;
 
-      peer = new Peer(`golf-ai-cam-${code}`);
+      peer = new Peer(`golf-ai-json-${code}`, PEER_OPTIONS);
       peer.on('open', () => {
         disconnectBtn.disabled = false;
         syncStatus.textContent = `✅ 待機中！iPadで「${code}」を入れて「モニター接続」を押してください`;
@@ -936,10 +973,10 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
       monImg.style.display = 'block';
       syncStatus.textContent = `🔍 合言葉「${code}」のカメラに接続中...`;
 
-      peer = new Peer();
+      peer = new Peer(PEER_OPTIONS);
       peer.on('open', () => {
         disconnectBtn.disabled = false;
-        dataConn = peer.connect(`golf-ai-cam-${code}`, { reliable: true });
+        dataConn = peer.connect(`golf-ai-json-${code}`, { serialization: 'json' });
         dataConn.on('open', () => {
           syncStatus.textContent = '✅ 接続完了！映像を受信中...';
           recBtn.disabled = false;
@@ -951,14 +988,28 @@ ${refBase64 ? '1枚目が基準コマ、2枚目が今回のコマです。比較
               monImg.onload = () => { resizeCamCanvas(); monImg.dataset.sized = '1'; };
             }
             if (stopCamBtn.disabled) camBadge.textContent = '📺 モニター受信中（遠隔録画OK）';
-          } else if (msg?.type === 'video') {
-            const blob = new Blob([msg.data], { type: msg.mime || 'video/mp4' });
+          } else if (msg?.type === 'videoStart') {
+            rxVideoChunks = [];
+            rxVideoMime = msg.mime || 'video/mp4';
+            camBadge.textContent = `⏳ 動画受信中 (0/${msg.total})...`;
+          } else if (msg?.type === 'videoChunk') {
+            rxVideoChunks[msg.idx] = msg.data;
+            camBadge.textContent = `⏳ 動画受信中 (${msg.idx + 1}塊目)...`;
+          } else if (msg?.type === 'videoEnd') {
+            const b64 = rxVideoChunks.join('');
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const blob = new Blob([bytes], { type: rxVideoMime });
             video.src = URL.createObjectURL(blob);
             recBtn.disabled = false;
             stopCamBtn.disabled = true;
             camBadge.textContent = '✅ 動画を受信しました';
             document.querySelector('[data-tab="analyze"]').click();
           }
+        });
+        dataConn.on('error', err => {
+          syncStatus.textContent = `データ通信エラー：${err}`;
         });
         dataConn.on('close', () => {
           syncStatus.textContent = 'カメラ側との接続が切れました';
